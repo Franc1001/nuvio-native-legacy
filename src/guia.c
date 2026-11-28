@@ -1747,23 +1747,34 @@ static int lerPagina(const GFonte *f, int fl, int skip, int *novos) {
 
 // With no filter rules, later pages cannot change a full final visible list.
 // Count eligible rows without applying caps or discarding staging candidates.
+//
+// It runs for EVERY channel added (sCanalAdd), so it must stay cheap. Below
+// the ceiling the answer is always no (n counts at most one row per staged
+// channel): return at once. At the ceiling a flag per category replaces the
+// linear search. The old full scan per added channel, with a linear search
+// over the categories, made a 21 500-channel, 613-category list take ~30 s
+// to read from the cache on the main thread (Android TV, NUVIO TV: "Nuvio
+// didn't finish opening"; GUIACORTE_MAX_CAT is 2000 on Android in this fork).
 static int sCotaCompleta(void) {
-  int nc = 0, n = 0, visiveis[GUIACORTE_MAX_CAT];
+  int nc = 0, n = 0, r = 0;
+  unsigned char *visto;
   if (sInventarioCat[0]) return sInventarioMais;
   if (sFltLive.modo != GF_TODAS || sFltLive.nCat || sFltLive.nCan || sPendentes || sCategoriasTemOcultas()) return 0;
+  if (sNCanais < sTeto) return 0;
+  if (!(visto = calloc((size_t)(sNCats > 0 ? sNCats : 1), 1))) return 0;
   for (int i = 0; i < sNCanais; i++) {
     const GCanal *g = &sCanais[i];
-    int j;
     // Suggestions can still move a channel into or out of an admitted row.
-    if (g->sug && ajustes_livetv_sugerir()) return 0;
-    for (j = 0; j < nc && visiveis[j] != g->cat; j++) {}
-    if (j == nc) {
+    if (g->sug && ajustes_livetv_sugerir()) { r = 0; break; }
+    if (g->cat < 0 || g->cat >= sNCats) continue;   // never staged without a row
+    if (!visto[g->cat]) {
       if (nc == GUIACORTE_MAX_CAT) continue;
-      visiveis[nc++] = g->cat;
+      visto[g->cat] = 1; nc++;
     }
-    if (++n >= sTeto) return 1;
+    if (++n >= sTeto) { r = 1; break; }
   }
-  return 0;
+  free(visto);
+  return r;
 }
 static int carregarCatalogo(const GFonte *f, int fl) {
   int ok = 0;

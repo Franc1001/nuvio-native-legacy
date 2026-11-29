@@ -18,6 +18,7 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
+    # one-app: the main Nuvio build with NUVIO TV's Live TV in it.
     branches: [live-tv-v2, live-tv-v3, live-tv-categories, iptv-backup-servers, one-app]
     paths-ignore:
       - "docs/**"

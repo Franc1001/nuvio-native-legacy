@@ -885,6 +885,7 @@ const char *app_tela_nome(void) {
   return "?";
 }
 static int saiuPorEsquerda, saiuPorCima;   // a ultima tecla foi ESQUERDA ou CIMA (ver app_evento)
+static int ajustesDoGuia;   // Settings opened from the Live TV chip: closing returns there
 // A barra e uma camada de navegacao, mas nao pode disputar o Guia de TV nem
 // um canal minimizado. Manter a regra aqui evita que cada tela invente sua
 // propria nocao de PiP/Guia.
@@ -5132,10 +5133,25 @@ void app_atualizar(float dt, Uint32 agora) {
     trocarTela(TELA_GUIA);
     menu_definir_destino(MENU_GUIA);
   }
-  // Settings from the Live TV chip, or straight on the new account form from
-  // the first-start screen.
+#else
+  // ONE APP (movies + Live TV): "Abrir o app na TV ao vivo" sends the FIRST
+  // arrival on Home of this run (start, profile chosen) to Live TV. Only once:
+  // Back from Live TV, the Movies and shows chip and every later return land
+  // on Home as always.
+  { static int inicioVisto;
+    if (!inicioVisto && tela == TELA_HOME) {
+      inicioVisto = 1;
+      if (!detail_aberto() && !player_aberto() && ajustes_ltv_abrir()) {
+        trocarTela(TELA_GUIA);
+        menu_definir_destino(MENU_GUIA);
+      }
+    } }
+#endif
+  // Settings from the Live TV chip (closing them returns to Live TV), or
+  // straight on the new account form from the first-start screen.
   if (tela == TELA_GUIA && guia_pediu_ajustes()) {
     trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
+    ajustesDoGuia = 1;
   }
   { static int primeiraConta;
     int tipo = tela == TELA_GUIA ? guia_pediu_nova_conta() : 0;
@@ -5143,6 +5159,7 @@ void app_atualizar(float dt, Uint32 agora) {
       ajustes_abrir_nova_conta(tipo);
       primeiraConta = 1;
       trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
+      ajustesDoGuia = 1;
     }
     // The first account is saved: back to Live TV, where the list now loads
     // (after the "saved" note had a moment on screen).
@@ -5156,7 +5173,7 @@ void app_atualizar(float dt, Uint32 agora) {
         }
       } else salvaEm = 0; }
     if (tela != TELA_AJUSTES) primeiraConta = 0; }
-#endif
+  if (tela != TELA_AJUSTES) ajustesDoGuia = 0;
 
   // Um ciclo por vez, e so quando a conta existe. O passo e barato: sem fio
   // terminado ele nao faz nada.
@@ -5712,8 +5729,14 @@ void app_atualizar(float dt, Uint32 agora) {
         if (tela == TELA_GUIA) sair = 1;
         else { trocarTela(TELA_GUIA); menu_definir_destino(MENU_GUIA); }
 #else
-        trocarTela(TELA_HOME);
-        menu_definir_destino(MENU_INICIO);
+        // Settings opened from the Live TV chip close back to Live TV.
+        if (tela == TELA_AJUSTES && ajustesDoGuia) {
+          ajustesDoGuia = 0;
+          trocarTela(TELA_GUIA); menu_definir_destino(MENU_GUIA);
+        } else {
+          trocarTela(TELA_HOME);
+          menu_definir_destino(MENU_INICIO);
+        }
 #endif
       }
       saiuPorEsquerda = saiuPorCima = 0;

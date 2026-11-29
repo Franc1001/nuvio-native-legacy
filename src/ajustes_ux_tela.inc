@@ -211,9 +211,12 @@ static const Item TELA[] = {
       OPC(AJ_IPTV_RES_ADD), OPC(AJ_IPTV_RES_REM),
       OPC(AJ_IPTV_SALVAR), OPC(AJ_IPTV_CANCELAR),
     ROT("Guia de TV"),
+      // One app (movies + Live TV): where the app opens, and merged channel
+      // versions, first.
+      OPC(AJ_LTV_ABRIR), OPC(AJ_LTV_JUNTAR),
       OPC(AJ_GUIA_ORDEM), OPC(AJ_GUIA_FONTE), OPC(AJ_GUIA_RECARREGAR), OPC(AJ_EPG_PAIS), OPC(AJ_EPG_MEMORIA), OPC(AJ_GUIA_CATEGORIAS),
       OPC(AJ_URL_LISTA), OPC(AJ_URL_M3U_ADD), OPC(AJ_URL_XMLTV_ADD), OPC(AJ_URL_REM),
-      OPC(AJ_LTV_JUNTAR), OPC(AJ_LIVETV_SUGERIR),
+      OPC(AJ_LIVETV_SUGERIR),
     ROT("Se o canal não abre"),
       OPC(AJ_LIVETV_DIAG), OPC(AJ_LIVETV_RES), OPC(AJ_LIVETV_ESPERA),
     MAIS(),

@@ -237,21 +237,27 @@ static float gPreviewLargura(void) {
 #define NV_GUIA_SO_CANAIS 1
 #endif
 // NUVIO TV (-DNV_NUVIO_TV): the Live TV-only app. Live TV is the whole app,
-// so this screen gains a Settings chip, Back climbs to the categories and then
-// asks before closing the app, and with no IPTV account yet it shows the
-// first-start screen (Xtream, M3U, Stalker) instead of the empty list.
+// so Back climbs to the categories and then asks before closing the app.
+// Both builds (NUVIO TV and the one app with movies): a Settings chip, and
+// with no IPTV account yet the first-start screen (Xtream, M3U, Stalker)
+// instead of the empty list. The one app also has a Movies and shows chip
+// back to Home.
 #ifdef NV_NUVIO_TV
 #define G_NUVIO_TV 1
 #else
 #define G_NUVIO_TV 0
 #endif
-enum { G_TOPO_BUSCAR = 0, G_TOPO_CATEGORIAS, G_TOPO_CARTOES, G_TOPO_LISTA, G_TOPO_OPCOES, G_TOPO_AJUSTES,
-       G_TOPO_ADDONS, G_TOPO_FILTROS, G_TOPO_DIAG, G_TOPO_LIMPAR, G_TOPO_PREVIEW, G_TOPO_N };
+enum { G_TOPO_BUSCAR = 0, G_TOPO_CATEGORIAS, G_TOPO_CARTOES, G_TOPO_LISTA, G_TOPO_OPCOES, G_TOPO_HOME,
+       G_TOPO_AJUSTES, G_TOPO_ADDONS, G_TOPO_FILTROS, G_TOPO_DIAG, G_TOPO_LIMPAR, G_TOPO_PREVIEW, G_TOPO_N };
 #define G_TOPO_PRIMARIOS (G_TOPO_AJUSTES + 1)
-// The Cards/List pair is not shown when there is only one view.
+static int overlay;   // the guide over a playing channel (defined below)
+// The Cards/List pair is not shown when there is only one view. Home (Movies
+// and shows) does not exist in NUVIO TV; over a playing channel the screen
+// switches stay out.
 static int gTopoOculto(int i) {
   return (NV_GUIA_SO_CANAIS && (i == G_TOPO_CARTOES || i == G_TOPO_LISTA)) ||
-         (i == G_TOPO_AJUSTES && !G_NUVIO_TV);   // only NUVIO TV has no other way to Settings
+         (i == G_TOPO_HOME && G_NUVIO_TV) ||
+         ((i == G_TOPO_HOME || i == G_TOPO_AJUSTES) && overlay);
 }
 
 #ifdef NV_TOUCH_UI
@@ -4310,13 +4316,27 @@ static int vsAbrirEm(int l, int i) {
 #ifdef NV_TOUCH_UI
 static void ponteiroVersoes(int l, int i) { vsAbrirEm(l, i); }
 #endif
-// NUVIO TV, FIRST START: no IPTV account and no channel yet. Three cards
-// (Xtream, M3U, Stalker); OK opens Settings straight on the new account form.
+// FIRST START: no IPTV account and no channel yet. Three cards (Xtream, M3U,
+// Stalker); OK opens Settings straight on the new account form.
+#ifdef NV_NUVIO_TV
+#define G_BV_TITULO "Bem-vindo ao NUVIO TV"
+#define G_BV_DICA   "OK escolhe  ·  ← → muda  ·  Voltar sai"
+#else
+#define G_BV_TITULO "TV ao vivo"
+#define G_BV_DICA   "OK escolhe  ·  ← → muda  ·  Voltar fecha"
+#endif
 #define G_SAIR_MS 3000u
 static Uint32 sairPerguntado;   // NUVIO TV: first Back on the categories asks
 static int bvFoco, bvOkArmado;
 static int gBoasVindas(void) {
-  return G_NUVIO_TV && !overlay && nCanais == 0 && iptv_contas(NULL, 0) == 0;
+  if (overlay || nCanais != 0 || iptv_contas(NULL, 0) != 0) return 0;
+#ifndef NV_NUVIO_TV
+  // The one app also gets channels from add-ons and from lists added by URL:
+  // the first-start screen only when there is nothing at all, never while
+  // they are still loading.
+  if (estado == G_BAIXANDO || !fontesOk || nFontes || nLtvF) return 0;
+#endif
+  return 1;
 }
 static void sair(void) {
   if (vpAberto) { vpAberto = 0; return; }
@@ -4535,6 +4555,11 @@ static void topoAcionar(int item) {
   else if (item == G_TOPO_CATEGORIAS) catAbrir(2, 0);
   else if (item == G_TOPO_OPCOES) { opcoesAberto = 1; opcoesFoco = G_TOPO_ADDONS; }
   else if (item == G_TOPO_AJUSTES) pedAjustes = 1;
+  else if (item == G_TOPO_HOME) {
+    // Movies and shows: the same way out as Back, to Home (app.c).
+    catAberto = 0; aberta = 0; querSair = 1; previewParar();
+    dirSeg = 0; okDesde = 0; focoTopo = 0;
+  }
   else if (item == G_TOPO_ADDONS) painelAbrir();
   else if (item == G_TOPO_FILTROS) filtrosAbrir();
   else if (item == G_TOPO_DIAG) pedLivetvDiag = 1;
@@ -4557,7 +4582,6 @@ void guia_evento(const SDL_Event *e) {
 
   if (e->type == SDL_KEYUP) {
     SDL_Keycode k = e->key.keysym.sym;
-#ifdef NV_NUVIO_TV
     // First start: OK acts when it comes up, so its KEYUP is not left over
     // for the Settings screen that opens next.
     if (gBoasVindas()) {
@@ -4566,7 +4590,6 @@ void guia_evento(const SDL_Event *e) {
       }
       return;
     }
-#endif
     if (k == SDLK_UP || k == SDLK_DOWN) {
       dirSeg = 0;
       // Soltou a seta que abriu o painel: a lista fica, com o foco onde parou.
@@ -4592,10 +4615,11 @@ void guia_evento(const SDL_Event *e) {
   Uint32 agora = SDL_GetTicks();
   // A dica sai na primeira tecla; a tecla segue valendo.
   dicaDesde = 0;
-#ifdef NV_NUVIO_TV
   { int volta = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
                 k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK;
-    if (!volta) sairPerguntado = 0;   // the exit question lasts until another key
+    if (!volta) sairPerguntado = 0;   // NUVIO TV: the exit question lasts until another key
+    // Back on the first-start screen: NUVIO TV asks before closing the app;
+    // the one app returns to Home (sair, as from the list).
     if (gBoasVindas()) {
       if (volta) { sair(); return; }
       if (k == SDLK_LEFT || k == SDLK_UP) { if (bvFoco > 0) bvFoco--; return; }
@@ -4603,7 +4627,6 @@ void guia_evento(const SDL_Event *e) {
       if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat) bvOkArmado = 1;
       return;
     } }
-#endif
 
   if (vpAberto) {
     if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
@@ -6747,6 +6770,7 @@ static void gTopoRotulos(const char **rot) {
   rot[G_TOPO_LISTA]   = i18n("Lista");
   rot[G_TOPO_OPCOES]  = i18n("Opções");
   rot[G_TOPO_AJUSTES] = i18n("Ajustes");
+  rot[G_TOPO_HOME] = i18n("Filmes e séries");
   rot[G_TOPO_ADDONS]  = i18n("Addons");
   rot[G_TOPO_FILTROS] = i18n("Filtros da Live TV");
   // DIAGNOSTICO na barra (dono, 01/10: o controle do Android nao tem a tecla
@@ -6760,13 +6784,16 @@ static void gTopoLarguras(const char **rot, float *w) {
   for (int i = 0; i < G_TOPO_N; i++)
     w[i] = gTopoOculto(i) ? 0.0f : (float)txt_largura(G_CHIP_TEXTO, rot[i])
            + 2.0f * G_CHIP_PAD
-           + (i == G_TOPO_PREVIEW ? 20.0f : (i == G_TOPO_CATEGORIAS || i == G_TOPO_BUSCAR || i == G_TOPO_AJUSTES) ? 26.0f : 0.0f);
+           + (i == G_TOPO_PREVIEW ? 20.0f : (i == G_TOPO_CATEGORIAS || i == G_TOPO_BUSCAR || i == G_TOPO_AJUSTES || i == G_TOPO_HOME) ? 26.0f : 0.0f);
 }
 
 // Four control groups stay below the title and clear of channel art.
 static void gTopoAjustar(float *w, float *xs, float right) {
   float x = G_AREA_X;
-  right = fminf(right, G_INFO_X + G_INFO_W);
+  // Glass list: the row may run over the picture's dark top veil (Home
+  // does the same), so Search, Categories, Options, Movies and shows and
+  // Settings keep their full names next to the 700 px list.
+  right = fminf(right, gVidro() ? fmaxf(G_INFO_X + G_INFO_W, NV_TELA_W * 0.62f) : G_INFO_X + G_INFO_W);
   float available = fmaxf(0.0f, right - x - 12.0f * (G_TOPO_PRIMARIOS - 2));
   float total = 0.0f;
   for (int i = 0; i < G_TOPO_PRIMARIOS; i++) total += w[i];
@@ -7086,7 +7113,7 @@ static void desenharOpcoes(float a) {
   const char *rot[G_TOPO_N];
   float w[G_TOPO_N], xs[G_TOPO_N];
   gTopoRotulos(rot); gTopoLarguras(rot, w);
-  gTopoAjustar(w, xs, G_INFO_X + G_INFO_W);
+  gTopoAjustar(w, xs, NV_TELA_W);   // same cap as the chip row (desenharTopo)
   float mw = 0;
   for (int i = G_TOPO_ADDONS; i <= G_TOPO_PREVIEW; i++) mw = fmaxf(mw, w[i]);
   mw = fminf(mw + 32.0f, gRetrato() ? G_AREA_W : G_INFO_W);
@@ -7175,7 +7202,7 @@ static float desenharTopo(float a) {
     ct = f > 0.5f ? ajustes_tinta_foco() : sel ? 245 : 168;
     { // ct+1 estourava 255 -> 0 no canal verde (tinta branca = magenta no foco).
       float iconeW = i == G_TOPO_PREVIEW ? 20.0f
-                   : (i == G_TOPO_CATEGORIAS || i == G_TOPO_BUSCAR || i == G_TOPO_AJUSTES) ? 26.0f : 0.0f;
+                   : (i == G_TOPO_CATEGORIAS || i == G_TOPO_BUSCAR || i == G_TOPO_AJUSTES || i == G_TOPO_HOME) ? 26.0f : 0.0f;
       TxtLinha t = txt_linha_corta(G_CHIP_TEXTO, rot[i], ct, ct < 255 ? ct + 1 : 255,
                           ct + 5 > 255 ? 255 : ct + 5, 255, r.w - 2.0f * G_CHIP_PAD - iconeW);
       float tx = r.x + (r.w - (float)t.w) * 0.5f;
@@ -7187,12 +7214,12 @@ static float desenharTopo(float a) {
         else if (previewLigado) gfx_cor(d, 0.5f, 0.30f, 0.84f, 0.46f, a);
         else               gfx_cor(d, 0.5f, 0.42f, 0.43f, 0.47f, a);
         tx = d.x + 20.0f;
-      } else if (i == G_TOPO_BUSCAR || i == G_TOPO_AJUSTES) {
+      } else if (i == G_TOPO_BUSCAR || i == G_TOPO_AJUSTES || i == G_TOPO_HOME) {
         // A lupa do menu lateral: o chip se le como busca antes do texto.
         // NUVIO TV's Settings chip uses the side menu's gear the same way.
         float c = (float)ct / 255.0f;
         gfx_icone((GfxRect){ r.x + G_CHIP_PAD - 2.0f, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f },
-                  i == G_TOPO_AJUSTES ? "menu_settings" : "menu_search", c, c, c, a);
+                  i == G_TOPO_AJUSTES ? "menu_settings" : i == G_TOPO_HOME ? "menu_home" : "menu_search", c, c, c, a);
         tx = r.x + G_CHIP_PAD + 26.0f;
       } else if (i == G_TOPO_CATEGORIAS) {
         // Tres tracos de "lista": o chip se le como menu antes do texto.
@@ -8414,8 +8441,8 @@ static void desenharBoasVindas(float a) {
   // A soft glow of the accent in the top right, where Live TV has the picture.
   gfx_luz_canto((GfxRect){ NV_TELA_W * 0.5f, 0, NV_TELA_W * 0.5f, NV_TELA_H * 0.6f }, 0.0f,
                 NV_TELA_W * 0.42f, -NV_TELA_H * 0.1f, NV_TELA_W * 0.5f, ar, ag, ab, 0.16f * a);
-  { TxtLinha t = txt_linha_corta(TXT_TITULO1, i18n("Bem-vindo ao NUVIO TV"), 244, 243, 247, 255, G_AREA_W);
-    if (ret && (float)t.w >= G_AREA_W - 1.0f) t = txt_linha_corta(TXT_TITULO2, i18n("Bem-vindo ao NUVIO TV"), 244, 243, 247, 255, G_AREA_W);
+  { TxtLinha t = txt_linha_corta(TXT_TITULO1, i18n(G_BV_TITULO), 244, 243, 247, 255, G_AREA_W);
+    if (ret && (float)t.w >= G_AREA_W - 1.0f) t = txt_linha_corta(TXT_TITULO2, i18n(G_BV_TITULO), 244, 243, 247, 255, G_AREA_W);
     txt_desenhar_alpha(t, x, ret ? gTopoFim + 40.0f : 150.0f, a);
     y = (ret ? gTopoFim + 40.0f : 150.0f) + (float)t.h + 16.0f; }
   y += txt_bloco_corta(TXT_DET_META, i18n("Adicione sua conta IPTV para começar a assistir. Você só faz isso uma vez."),
@@ -8444,7 +8471,7 @@ static void desenharBoasVindas(float a) {
   y = ret ? y + 3.0f * (h + 24.0f) + 24.0f : y + h + 60.0f;
   txt_bloco_corta(TXT_DET_META2, i18n("Servidores de reserva e outras contas ficam em Ajustes depois."),
                   141, 141, 147, x, y, G_AREA_W, 30.0f, a, 2);
-  { TxtLinha t = txt_linha_corta(TXT_DET_META2, i18n("OK escolhe  ·  ← → muda  ·  Voltar sai"),
+  { TxtLinha t = txt_linha_corta(TXT_DET_META2, i18n(G_BV_DICA),
                                  140, 142, 150, 255, G_AREA_W);
     txt_desenhar_alpha(t, x, NV_TELA_H - 50.0f - (float)t.h * 0.5f, a); }
 }

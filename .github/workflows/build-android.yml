@@ -18,7 +18,7 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [live-tv-v2, live-tv-v3, live-tv-categories, iptv-backup-servers]
+    branches: [live-tv-v2, live-tv-v3, live-tv-categories, iptv-backup-servers, one-app]
     paths-ignore:
       - "docs/**"
       - "**/*.md"

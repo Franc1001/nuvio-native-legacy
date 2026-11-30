@@ -274,8 +274,14 @@ int main(int argc, char **argv) {
 
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+#ifdef NV_LINUX_DESKTOP
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
   w = SDL_CreateWindow("Nuvio: cartao de canal", SDL_WINDOWPOS_CENTERED,
                        SDL_WINDOWPOS_CENTERED, 1920, 1080,
                        SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
@@ -320,11 +326,13 @@ int main(int argc, char **argv) {
       gTopoRotulos(labels); gTopoLarguras(labels, widths);
       gTopoAjustar(widths, xs, G_INFO_X + G_INFO_W);
       assert(xs[0] == G_AREA_X);
-      for (int i = 0; i < G_TOPO_PRIMARIOS; i++) {
+      for (int i = 0, prev = -1; i < G_TOPO_PRIMARIOS; i++) {
         float icon = i <= G_TOPO_CATEGORIAS ? 26 : 0;
+        if (topoOculto(i)) { assert(widths[i] == 0); continue; }
         assert(widths[i] > 2 * G_CHIP_PAD + icon);
         assert(xs[i] + widths[i] <= G_INFO_X + G_INFO_W + .1f);
-        if (i) assert(xs[i] >= xs[i-1] + widths[i-1] + (i == G_TOPO_LISTA ? 0 : 11.9f));
+        if (prev >= 0) assert(xs[i] >= xs[prev] + widths[prev] + (i == G_TOPO_LISTA ? 0 : 11.9f));
+        prev = i;
       }
     }
     // UP reaches chips directly even when the sources bar is visible.
@@ -345,6 +353,8 @@ int main(int argc, char **argv) {
     }
     // Each entry dispatches its existing action; clear defaults to cancel.
     for (int action = G_TOPO_ADDONS; action <= G_TOPO_PREVIEW; action++) {
+      e.key.keysym.sym = SDLK_UP; guia_evento(&e); // Back left the header focus on Options
+      topoCol = G_TOPO_OPCOES; focoTopo = 1;
       e.key.keysym.sym = SDLK_RETURN; guia_evento(&e);
       e.key.keysym.sym = SDLK_DOWN;
       for (int i = G_TOPO_ADDONS; i < action; i++) guia_evento(&e);
@@ -375,6 +385,69 @@ int main(int argc, char **argv) {
       capturaTela(nome, w, 1);
     }
     puts("PASS: all UI languages fit four header groups; UP/arrows/Options/Back and five actions.");
+    tex_encerrar(); txt_encerrar(); gfx_encerrar();
+    SDL_GL_DeleteContext(gl); SDL_DestroyWindow(w); SDL_Quit();
+    return 0;
+  }
+
+  // LISTA DE CANAIS (fork): a tela padrao, o painel de categorias e as versoes
+  // de um canal fundido. Sem video: o preview mostra o logo.
+  if (getenv("NUVIO_CANAIS_SHOT")) {
+    static const char *LG[] = { "tests/fixtures/logos/recortado.png", "tests/fixtures/logos/comfundo.png" };
+    ShotCanal C[] = {
+      { "Xtream 1", "XMAS CHRISTMAS", "XMAS HOME ALONE HD", NULL, NULL, 1 },
+      { "Xtream 1", "XMAS CHRISTMAS", "XMAS PREMIERE 1 HD", NULL, NULL, 2 },
+      { "Xtream 1", "XMAS CHRISTMAS", "XMAS PREMIERE 2 HD", NULL, NULL, 3 },
+      { "Xtream 1", "XMAS CHRISTMAS", "XMAS PREMIERE 3 HD", NULL, NULL, 4 },
+      { "Xtream 1", "XMAS CHRISTMAS", "XMAS MOVIE 1 HD", NULL, NULL, 5 },
+      { "Xtream 1", "XMAS CHRISTMAS", "XMAS MOVIE 2 HD", NULL, NULL, 6 },
+      { "Xtream 1", "XMAS CHRISTMAS", "XMAS MOVIE 3 HD", NULL, NULL, 7 },
+      { "Xtream 1", "XMAS CHRISTMAS", "XMAS HOME ALONE FHD", NULL, NULL, 8 },
+      { "Xtream 1", "AL ALBANIA", "AL| TOP CHANNEL FHD", NULL, NULL, 9 },
+      { "Xtream 1", "AL ALBANIA", "AL| TOP CHANNEL HD", NULL, NULL, 10 },
+      { "Xtream 1", "AL ALBANIA", "AL| KLAN HD", NULL, NULL, 11 },
+      { "Xtream 1", "AL TRING SPORT", "AL| TRING SPORT 1", NULL, NULL, 12 },
+      { "M3U Reserva", "ALBANIA", "AL: TOP CHANNEL", NULL, NULL, 1 },
+      { "M3U Reserva", "ALBANIA", "AL: KLAN", NULL, NULL, 2 },
+    };
+    const char *dir = getenv("NUVIO_DADOS");
+    int n = (int)(sizeof C / sizeof C[0]);
+    FILE *f;
+    for (int i = 0; i < n; i++) C[i].logo = LG[i % 2];
+    snprintf(nome, sizeof nome, "%s/ajustes.txt", dir); f = fopen(nome, "w"); assert(f);
+    fprintf(f, "idioma %d\nidiomaAutoLocal 0\n", IDIOMA_EN); fclose(f); ajustes_dir(dir);
+    semearCanais(C, n);
+    aberta = 1; entrada = heroA = 1; overlay = 0;
+    previewLigado = 0; previewLido = 1;
+    modoLido = 1; modoLista = modoCanais = 1; fundirLigado = 0;
+    vistaMontar();
+    focoLin = 0; focoCol = 0; focoTopo = focoFontes = 0;
+    for (int i = 0; i < G_TOPO_N; i++) animTopo[i] = 0;
+    assert(gCanais() && linhaN(0) == 8);
+    // Fusion off: every channel is a row; reserves still exist across sources.
+    { GuiaVariante r[4]; int i;
+      for (i = 0; i < nCanais && strcmp(canais[i].nome, "AL| TOP CHANNEL FHD"); i++) {}
+      assert(i < nCanais && fusCnt[fusCab[i]] == 3);
+      for (i = 0; i < nCanais && strcmp(canais[i].nome, "AL| KLAN HD"); i++) {}
+      assert(fusCnt[fusCab[i]] == 2);
+      assert(guia_reservas(canais[i].id, r, 4) == 0); /* addon ids are not playable reserves */ }
+    snprintf(nome, sizeof nome, "%s-canais.png", saida); capturaTela(nome, w, 1);
+    // Left opens Categories.
+    { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_LEFT; guia_evento(&e); }
+    assert(catAberto == 2); catAnim = 1;
+    snprintf(nome, sizeof nome, "%s-canais-categorias.png", saida); capturaTela(nome, w, 1);
+    catAberto = 0; catAnim = 0;
+    // Merged channels: XMAS HOME ALONE HD+FHD become one row with 2 versions.
+    fundirAlternar();
+    assert(fundirOn() && fusAtivo && linhaN(0) == 7);
+    focoLin = 0; focoCol = 0;
+    assert(versoesContar(linhaItem(0, 0)) == 2);
+    { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RIGHT; guia_evento(&e); }
+    assert(verAberto && verN == 2);
+    snprintf(nome, sizeof nome, "%s-canais-versoes.png", saida); capturaTela(nome, w, 1);
+    verAberto = 0;
+    fundirAlternar(); assert(!fusAtivo && linhaN(0) == 8);
+    puts("PASS: channel list, Left opens categories, merged channels and versions");
     tex_encerrar(); txt_encerrar(); gfx_encerrar();
     SDL_GL_DeleteContext(gl); SDL_DestroyWindow(w); SDL_Quit();
     return 0;

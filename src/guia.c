@@ -133,6 +133,17 @@ static int gRetrato(void) {
 static float gTopoFim = 80.0f;
 static void gTopoMedir(void);
 static float gPreviewLargura(void);
+// MODO CANAIS (fork): a Live TV abre numa LISTA DE CANAIS IPTV, sem a grade de
+// horarios. Coluna de canais a esquerda (numero, logo, nome, resolucao), o
+// canal focado em destaque com AO VIVO e o preview grande no alto a direita.
+// ESQUERDA abre as categorias; DIREITA abre as versoes do canal fundido.
+// Usa a navegacao do modo lista (modoLista = 1); so a geometria e o desenho
+// mudam. Retrato (telefone) cai no modo lista de sempre.
+static int modoCanais;
+static int gCanais(void) { return modoCanais && !gRetrato(); }
+#define G_C_COL     780.0f     // largura da coluna de canais
+#define G_C_TOPO    330.0f     // topo da lista (abaixo do destaque)
+#define G_C_PREV_W 1040.0f     // preview 1040x585 encostado no canto
 #define G_HERO_Y   (gRetrato() ? gTopoFim + 60.0f : 204.0f)
 // PREVIEW: 800x450 e 41,7% da largura, 16:9 exato. Os MESMOS numeros furam a
 // superficie GL (desenharHero) e posicionam o plano de video (a sessao "mini
@@ -174,13 +185,13 @@ static float gPreviewLargura(void);
 // Regua de horas em G_TOPO; as linhas comecam 42 px abaixo dela. Coluna de
 // canal com 400 px: numero (48) + logo numa caixa de 84x44 + nome em
 // TXT_CW_TITULO (28 px). O resto, 1352 px, e a faixa de tempo.
-#define G_L_TOPO    (G_TOPO + 42.0f)
+#define G_L_TOPO    (gCanais() ? G_C_TOPO : G_TOPO + 42.0f)
 // Linha de 80 (celula de 72 + 8 de vao): titulo de 28 e horario de 23 em
 // duas linhas cabem com folga, e sobram CINCO canais visiveis abaixo do
 // heroi — o numero dos guias de referencia com preview grande.
 #define G_L_ROW      (gRetrato() ? 120.0f : 80.0f)
 #define G_L_CEL      (G_L_ROW - 8.0f)
-#define G_L_HEAD     44.0f     // cabecalho de categoria, discreto (22 px)
+#define G_L_HEAD     (gCanais() ? 64.0f : 44.0f)     // cabecalho de categoria (22 px; 64 no modo canais)
 #define G_L_COL     400.0f
 #define G_L_FAIXA_X (G_AREA_X + G_L_COL + 8.0f)
 #define G_L_FAIXA_W (G_AREA_DIR - G_L_FAIXA_X)
@@ -189,7 +200,7 @@ static float gPreviewLargura(void);
 #define G_L_JANELA_MIN (gRetrato() ? 60 : 120)
 #define G_L_PASSO_MIN   30     // regua de meia em meia hora, como toda grade
 #define G_L_DESL_MAX   180     // ate 3 h a frente com DIREITA
-#define G_L_BASE    (NV_TELA_H - (gRetrato() ? 62.0f : 0.0f))
+#define G_L_BASE    (NV_TELA_H - (gRetrato() ? 62.0f : gCanais() ? 76.0f : 0.0f))
 #define G_L_FADE     36.0f     // esmaecimento nas bordas da area rolavel
 
 // --- cabecalho: chips de modo, addons e preview -----------------------------
@@ -198,11 +209,11 @@ static float gPreviewLargura(void);
 // linha do cabecalho e navegacao secundaria; o que pesa na tela e o heroi.
 #define G_TOPO_Y     32.0f
 #define G_TOPO_H     (gRetrato() ? 72.0f : 48.0f)
-#define G_CHIPS_Y    (G_TOPO_Y + G_TOPO_H + 16.0f)
+#define G_CHIPS_Y    (gCanais() ? G_TOPO_Y : G_TOPO_Y + G_TOPO_H + 16.0f)
 #define G_CHIP_PAD   20.0f
 #define G_CHIP_TEXTO (gRetrato() ? TXT_V2_SEG : TXT_PG_ROTULO)
 static float gPreviewLargura(void) {
-  if (!gRetrato()) return 992.0f;   // 558 px high: same grid position, art reaches top/right.
+  if (!gRetrato()) return gCanais() ? G_C_PREV_W : 992.0f;   // 558 px high: same grid position, art reaches top/right.
   // A regua, uma categoria e tres canais continuam visiveis mesmo quando
   // os controles traduzidos ocupam mais linhas. O video conserva 16:9.
   float h = G_L_BASE - (G_HERO_Y + G_INFO_H + 24.0f + 22.0f + 42.0f) - G_L_HEAD - 3.0f * G_L_ROW;
@@ -210,9 +221,19 @@ static float gPreviewLargura(void) {
 }
 // CATEGORIAS e o primeiro chip: a porta VISIVEL do painel de categorias,
 // que antes so abria segurando a seta (ninguem descobre gesto que nao se ve).
-enum { G_TOPO_BUSCAR = 0, G_TOPO_CATEGORIAS, G_TOPO_CARTOES, G_TOPO_LISTA, G_TOPO_OPCOES, G_TOPO_ADDONS, G_TOPO_FILTROS, G_TOPO_DIAG,
-       G_TOPO_LIMPAR, G_TOPO_PREVIEW, G_TOPO_N };
-#define G_TOPO_PRIMARIOS (G_TOPO_OPCOES + 1)
+// FILMES e AJUSTES so aparecem no modo canais (a barra da lista de canais);
+// CARTOES/LISTA, o controle segmentado, so fora dele. VISTA e o item do menu
+// Opcoes que troca entre canais, guia e cartoes.
+enum { G_TOPO_BUSCAR = 0, G_TOPO_CATEGORIAS, G_TOPO_CARTOES, G_TOPO_LISTA, G_TOPO_OPCOES, G_TOPO_FILMES, G_TOPO_AJUSTES,
+       G_TOPO_ADDONS, G_TOPO_FILTROS, G_TOPO_DIAG, G_TOPO_LIMPAR, G_TOPO_PREVIEW, G_TOPO_VISTA, G_TOPO_FUNDIR, G_TOPO_N };
+#define G_TOPO_PRIMARIOS (G_TOPO_AJUSTES + 1)
+#define G_TOPO_OPC_FIM   G_TOPO_FUNDIR
+static int topoOculto(int i) {
+  if (gCanais()) return i == G_TOPO_CARTOES || i == G_TOPO_LISTA;
+  return i == G_TOPO_FILMES || i == G_TOPO_AJUSTES;
+}
+// O chip que recebe o foco quando a pessoa sobe ao cabecalho.
+static int topoColModo(void);
 
 #ifdef NV_TOUCH_UI
 static GfxRect gTopoRects[G_TOPO_N];
@@ -221,6 +242,7 @@ static GfxRect gTopoRects[G_TOPO_N];
 static void gTopoDistribuir(const float *larguras) {
   float x = G_AREA_X, y = G_CHIPS_Y;
   for (int i = 0; i < G_TOPO_PRIMARIOS; i++) {
+    if (topoOculto(i)) { gTopoRects[i] = (GfxRect){x, y, 0, 0}; continue; }
     float w = fminf(larguras[i], G_AREA_W * 0.5f);
     float grupo = w;
     if (i == G_TOPO_CARTOES)
@@ -822,15 +844,17 @@ static int modoLista, modoLido;
 static void modoLer(void) {
   char *t = lerPerfil("modo");
   modoLido = 1;
-  modoLista = 0;
+  // Sem escolha guardada: a LISTA DE CANAIS (fork) e o padrao.
+  modoLista = modoCanais = 1;
   if (!t) return;
-  modoLista = !strncmp(t, "lista", 5);
+  modoCanais = !strncmp(t, "canais", 6);
+  modoLista = modoCanais || !strncmp(t, "lista", 5);
   free(t);
 }
 
 static void modoGravar(void) {
   char nome[48]; arquivoPerfil("modo", nome, sizeof nome);
-  dados_gravar(nome, modoLista ? "lista\n" : "cartoes\n");
+  dados_gravar(nome, modoCanais ? "canais\n" : modoLista ? "lista\n" : "cartoes\n");
 }
 
 // --- preview de video do canal focado ------------------------------------------
@@ -852,7 +876,9 @@ static int previewLigado, previewLido;
 static void previewLer(void) {
   char *t = lerPerfil("preview");
   previewLido = 1;
-  previewLigado = 0;
+  // Sem escolha guardada o preview fica LIGADO (fork): a lista de canais
+  // mostra o canal focado tocando no alto a direita.
+  previewLigado = 1;
   if (!t) return;
   previewLigado = (t[0] == '1');
   free(t);
@@ -1041,6 +1067,26 @@ static char filtroChave[LTV_CHAVE];   // a fonte do filtro sobrevive a republica
 static int *vis;  static int nVis, capVis;
 static int *zapL; static int nZapL, capZapL;
 
+// --- CANAIS FUNDIDOS e RESERVAS (fork) ------------------------------------------
+// O MESMO canal aparece varias vezes: em resolucoes ("CINEMAX FHD/HD/SD") e em
+// fontes (duas listas, duas contas). Cada canal ganha uma CHAVE de nome
+// (fusChave: nome-base sem resolucao/codec e sem pontuacao) e os canais de
+// mesma chave formam um grupo encadeado (fusProx), o primeiro na ordem da
+// lista e a CABECA (fusCab).
+//   - Com "Canais fundidos" ligado, as linhas mostram so a cabeca; DIREITA
+//     lista as versoes. Desligado, tudo aparece como sempre.
+//   - Ligado ou nao, o grupo e a lista de RESERVAS do player: se o canal nao
+//     abrir, o app tenta as outras versoes (outra resolucao, outra conta).
+static unsigned *fusHash;      // por canal: chave do nome (0 = sem chave)
+static int *fusProx, *fusCab, *fusCnt;  // proxima versao, cabeca, versoes por cabeca
+static int capFus;
+static int fundirLigado = -1;  // -1 = nao lido
+static int *fusIni, *fusN, *fusIdx; // por categoria: as cabecas, quando fundido
+static int capFusIni, capFusN, capFusIdx;
+static int fusAtivo;           // indices fus* validos para esta vista
+static int fundirOn(void);
+static int vetorCabe(int **v, int *cap, int n);
+
 #include "guia_grupos.inc"
 #include "guia_categorias.inc"
 
@@ -1054,7 +1100,8 @@ static int linhaCatDe(int l) {  // indice em cats[], -1 = favoritos
 }
 static int linhaN(int l) {
   if (l < 0 || l >= nLinhas()) return 0;
-  return linhaEhFav(l) ? nFavOrd : catN[linhaCatDe(l)];
+  if (linhaEhFav(l)) return nFavOrd;
+  return fusAtivo ? fusN[linhaCatDe(l)] : catN[linhaCatDe(l)];
 }
 // "Esportes · Xtream" em Todas quando ha mais de uma fonte (decisao 2: grupos
 // de mesmo nome de fontes diferentes sao linhas diferentes, e a tela diz qual).
@@ -1072,8 +1119,93 @@ static const char *linhaNome(int l) {
 static GCanal *linhaItem(int l, int c) {
   if (c < 0 || c >= linhaN(l)) return NULL;
   if (linhaEhFav(l)) return &canais[favOrd[c]];
+  if (fusAtivo) return &canais[fusIdx[fusIni[linhaCatDe(l)] + c]];
   return &canais[catIni[linhaCatDe(l)] + c];
 }
+
+// Chave de fusao: nv_nome_base ("ro| cinemax") so com letras/numeros e um
+// espaco entre palavras ("ro cinemax"), para "RO: CINEMAX" casar tambem.
+static unsigned fusChave(const char *nome) {
+  char base[160];
+  unsigned h = 2166136261u;
+  int esp = 0, tem = 0;
+  nv_nome_base(nome, base, sizeof base);
+  for (const unsigned char *p = (const unsigned char *)base; *p; p++) {
+    unsigned char ch = *p;
+    if (isalnum(ch) || ch >= 0x80) {
+      if (esp && tem) { h ^= ' '; h *= 16777619u; }
+      h ^= (unsigned)tolower(ch); h *= 16777619u;
+      tem = 1; esp = 0;
+    } else esp = 1;
+  }
+  return tem ? (h ? h : 1u) : 0u;
+}
+
+// Monta os grupos para os canais visiveis. O(n) com uma tabela aberta.
+static void fusMontar(void) {
+  int i, cap = 1;
+  int *tab;
+  fusAtivo = 0;
+  if (nCanais <= 0) return;
+  if (nCanais > capFus) {
+    unsigned *h = realloc(fusHash, sizeof *h * (size_t)nCanais);
+    if (h) fusHash = h;
+    int *a = realloc(fusProx, sizeof *a * (size_t)nCanais); if (a) fusProx = a;
+    int *b = realloc(fusCab, sizeof *b * (size_t)nCanais);  if (b) fusCab = b;
+    int *c = realloc(fusCnt, sizeof *c * (size_t)nCanais);  if (c) fusCnt = c;
+    if (!h || !a || !b || !c) return;
+    capFus = nCanais;
+  }
+  while (cap < nCanais * 2) cap <<= 1;
+  tab = malloc(sizeof *tab * (size_t)cap);
+  if (!tab) return;
+  for (i = 0; i < cap; i++) tab[i] = -1;
+  { int *ult = malloc(sizeof *ult * (size_t)nCanais);
+    if (!ult) { free(tab); return; }
+    for (i = 0; i < nCanais; i++) {
+      unsigned h = fusChave(canais[i].nome);
+      int k;
+      fusHash[i] = h; fusProx[i] = -1; fusCab[i] = i; fusCnt[i] = 1; ult[i] = i;
+      if (!h || !fonteVisivel(canais[i].fonte) || categoriaOculta(canais[i].cat)) continue;
+      for (k = (int)(h & (unsigned)(cap - 1)); tab[k] >= 0; k = (k + 1) & (cap - 1))
+        if (fusHash[tab[k]] == h) break;
+      if (tab[k] < 0) { tab[k] = i; continue; }
+      { int cab = tab[k];
+        fusCab[i] = cab; fusCnt[cab]++;
+        fusProx[ult[cab]] = i; ult[cab] = i; }
+    }
+    free(ult); }
+  free(tab);
+  if (!fundirOn()) return;
+  // As linhas fundidas: em cada categoria, so os canais que sao cabeca.
+  if (!vetorCabe(&fusIni, &capFusIni, nCats) || !vetorCabe(&fusN, &capFusN, nCats) ||
+      !vetorCabe(&fusIdx, &capFusIdx, nCanais)) return;
+  { int u = 0;
+    for (int g = 0; g < nCats; g++) {
+      fusIni[g] = u; fusN[g] = 0;
+      for (i = catIni[g]; i < catIni[g] + catN[g]; i++)
+        if (fusCab[i] == i) { fusIdx[u++] = i; fusN[g]++; }
+    } }
+  fusAtivo = 1;
+}
+
+static int canalIndice(const GCanal *c) {
+  if (!c || c < canais || c >= canais + nCanais) return -1;
+  return (int)(c - canais);
+}
+// Quantas versoes o canal tem (1 = so ele). So conta quando fundido: sem a
+// fusao a lista ja mostra cada versao numa linha.
+static int versoesContar(const GCanal *c) {
+  int i = canalIndice(c);
+  if (!fusAtivo || i < 0 || i >= capFus) return 1;
+  return fusCnt[fusCab[i]];
+}
+static const char *versoesRotulo(int n) {
+  static char b[40];
+  snprintf(b, sizeof b, i18n("%d versões"), n);
+  return b;
+}
+
 
 static int vetorCabe(int **v, int *cap, int n) {
   if (n <= *cap) return 1;
@@ -1091,6 +1223,7 @@ static void vistaMontar(void) {
     filtro = i < nLtvF ? i : G_FILTRO_TODAS;
   }
   categoriasGarantir();
+  fusMontar();
   nFavOrd=0;
   for(i=0;i<nCanais && nFavOrd<G_MAX_FAV;i++)
     if(canais[i].fav && fonteVisivel(canais[i].fonte) && !categoriaOculta(canais[i].cat))favOrd[nFavOrd++]=i;
@@ -1102,7 +1235,8 @@ static void vistaMontar(void) {
   if (filtro == G_FILTRO_FAV) for (i = 0; i < nFavOrd; i++) zapL[nZapL++] = favOrd[i];
   else
     for (i = 0; i < nCanais; i++)
-      if (fonteVisivel(canais[i].fonte) && !categoriaOculta(canais[i].cat) && (filtro < 0 || canais[i].fonte == filtro)) zapL[nZapL++] = i;
+      if (fonteVisivel(canais[i].fonte) && !categoriaOculta(canais[i].cat) && (filtro < 0 || canais[i].fonte == filtro) &&
+          (!fundirOn() || !fusAtivo || i >= capFus || fusCab[i] == i)) zapL[nZapL++] = i;
 }
 
 static void filtroDefinir(int f) {
@@ -2944,6 +3078,7 @@ int guia_modo_do_canal(const char *id, int padrao) {
 }
 
 static int pedLivetvDiag;
+static int pedIr;   // 1 = Filmes e series (home), 2 = Ajustes
 int guia_pediu_livetv_diag(void) { int v = pedLivetvDiag; pedLivetvDiag = 0; return v; }
 
 static char pedidoBase[600], pedidoTipo[16];
@@ -3243,6 +3378,110 @@ static int programaFocado(GCanal *c, EpgProg *p) {
 // comecar". Em qualquer outra celula o OK e o de sempre: assistir o canal.
 // A celula so e do futuro com a grade ADIANTADA (DIREITA), que e justamente
 // o gesto de quem esta procurando o que vem depois.
+// "Canais fundidos": por perfil, desligado por padrao.
+static int fundirOn(void) {
+  if (fundirLigado < 0) {
+    char *t = lerPerfil("fundir");
+    fundirLigado = t && t[0] == '1';
+    free(t);
+  }
+  return fundirLigado;
+}
+static void fundirAlternar(void) {
+  char nome[48];
+  GCanal *c = linhaItem(focoLin, focoCol);
+  char id[160] = "";
+  if (c) snprintf(id, sizeof id, "%s", c->id);
+  fundirLigado = !fundirOn();
+  arquivoPerfil("fundir", nome, sizeof nome);
+  dados_gravar(nome, fundirLigado ? "1\n" : "0\n");
+  vistaMontar();
+  // O foco segue o mesmo canal (ou a cabeca do grupo dele).
+  if (id[0]) {
+    for (int l = 0; l < nLinhas(); l++)
+      for (int k = 0; k < linhaN(l); k++) {
+        GCanal *g = linhaItem(l, k);
+        int gi = canalIndice(g), ci = -1;
+        for (int j = 0; j < nCanais && ci < 0; j++) if (!strcmp(canais[j].id, id)) ci = j;
+        if (g && (!strcmp(g->id, id) || (ci >= 0 && ci < capFus && gi == fusCab[ci]))) {
+          focoLin = l; focoCol = k; focoValido(); return;
+        }
+      }
+  }
+  focoValido();
+}
+
+// --- PAINEL DE VERSOES (DIREITA num canal fundido) -------------------------------
+static void pedirCanal(GCanal *c);
+static const char *canalResRotulo(const GCanal *c);
+#define G_VER_MAX 32
+static int verAberto, verFoco, verN, verIdx[G_VER_MAX];
+static void versoesAbrir(void) {
+  GCanal *c = linhaItem(focoLin, focoCol);
+  int i = canalIndice(c);
+  if (i < 0 || !fusAtivo || i >= capFus || fusCnt[fusCab[i]] < 2) return;
+  verN = 0;
+  for (int j = fusCab[i]; j >= 0 && verN < G_VER_MAX; j = fusProx[j]) verIdx[verN++] = j;
+  verFoco = 0; verAberto = 1;
+}
+static void versoesEvento(SDL_Keycode k, int repeat) {
+  if (k == SDLK_UP && verFoco > 0) verFoco--;
+  else if (k == SDLK_DOWN && verFoco + 1 < verN) verFoco++;
+  else if (k == SDLK_LEFT) verAberto = 0;
+  else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !repeat) {
+    verAberto = 0;
+    if (verFoco >= 0 && verFoco < verN && verIdx[verFoco] < nCanais) pedirCanal(&canais[verIdx[verFoco]]);
+  }
+}
+static void desenharVersoes(float a) {
+  float x = G_AREA_X + G_C_COL + 40.0f, w = 640.0f, y = G_C_TOPO - 40.0f;
+  GfxRect c;
+  int tf = ajustes_tinta_foco();
+  if (!verAberto) return;
+  c = (GfxRect){ x, y, w, 70.0f + (float)verN * 82.0f };
+  if (c.y + c.h > NV_TELA_H - 80.0f) c.h = NV_TELA_H - 80.0f - c.y;
+  gfx_vidro_ou_solido(c, 22.0f / c.h, GFX_VIDRO_DENS, a, .071f, .075f, .086f, .97f);
+  { TxtLinha t = txt_linha(TXT_PG_ROTULO, versoesRotulo(verN), 150, 153, 162, 255);
+    txt_desenhar_alpha(t, c.x + 24.0f, c.y + 20.0f, a); }
+  { int primeiro = verFoco > 5 ? verFoco - 5 : 0;
+    for (int k = primeiro; k < verN; k++) {
+      GCanal *g = &canais[verIdx[k]];
+      GfxRect r = { c.x + 12.0f, c.y + 56.0f + (float)(k - primeiro) * 82.0f, c.w - 24.0f, 76.0f };
+      int foc = k == verFoco, cc = foc ? tf : 225;
+      char lin[260];
+      const char *res = canalResRotulo(g);
+      if (r.y + r.h > c.y + c.h) break;
+      if (foc) plrui_linha_foco(r, 18.0f, a);
+      snprintf(lin, sizeof lin, "%s", g->nome);
+      TxtLinha t = txt_linha_corta(TXT_BODY, lin, cc, cc, cc, 255, r.w - 200.0f);
+      txt_desenhar_alpha(t, r.x + 16.0f, r.y + 8.0f, a);
+      snprintf(lin, sizeof lin, "%s%s%s", g->fonte >= 0 && g->fonte < nLtvF ? ltvF[g->fonte].nome : "",
+               res ? "  \xc2\xb7  " : "", res ? res : "");
+      TxtLinha m = txt_linha_corta(TXT_CAPTION, lin, foc ? cc : 150, foc ? cc : 153, foc ? cc : 162, 255, r.w - 32.0f);
+      txt_desenhar_alpha(m, r.x + 16.0f, r.y + 10.0f + (float)t.h, a);
+    } }
+}
+
+// RESERVAS DE UM CANAL para o player: as outras versoes do grupo (outra
+// resolucao, outra conta Xtream, outra lista M3U), na ordem da lista. Os
+// ids de Stalker e de addon ficam de fora: precisam de outro caminho.
+int guia_reservas(const char *id, GuiaVariante *out, int max) {
+  GCanal *c = canalPorId(id);
+  int i = canalIndice(c), n = 0;
+  if (i < 0 || i >= capFus || max < 1) return 0;
+  for (int j = fusCab[i]; j >= 0 && n < max; j = fusProx[j]) {
+    if (j == i || j >= nCanais) continue;
+    if (!xtream_e_id(canais[j].id) && !guia_e_m3u(canais[j].id)) continue;
+    snprintf(out[n].id, sizeof out[n].id, "%s", canais[j].id);
+    snprintf(out[n].nome, sizeof out[n].nome, "%s", canais[j].nome);
+    out[n].altura = nv_res_do_texto(canais[j].nome);
+    n++;
+  }
+  return n;
+}
+
+int guia_pediu_ir(void) { int v = pedIr; pedIr = 0; return v; }
+
 static void acaoOk(void) {
   GCanal *c = linhaItem(focoLin, focoCol);
   EpgProg p;
@@ -3507,7 +3746,11 @@ static void alternarModo(void) {
 #ifdef NV_TOUCH_UI
   toqueLimpar();
 #endif
-  modoLista = !modoLista;
+  // Canais -> Guia (lista com grade) -> Cartoes -> Canais.
+  if (modoCanais) modoCanais = 0;
+  else if (modoLista) modoLista = 0;
+  else modoLista = modoCanais = 1;
+  rolL = 0.0f;
   modoGravar();
   // O canal focado e o mesmo; so a rolagem recomeca do lugar certo para o
   // modo novo (as duas molas sao independentes, ver a declaracao).
@@ -3909,6 +4152,7 @@ static void painelEvento(SDL_Keycode k, Uint32 agora) {
 
 static void sair(void) {
   if (opcoesAberto) { opcoesAberto = 0; return; }
+  if (verAberto) { verAberto = 0; return; }
   if (painel) { if (paModo == 1 && fNivel) filtrosVoltar(); else painelFechar(); return; }
   if (catAberto) { catFechar(); return; }
   if (overlay) overlay = 0;
@@ -4090,7 +4334,7 @@ static int fontesEvento(SDL_Keycode k, Uint32 agora) {
   }
   if (k == SDLK_LEFT)  { if (fontesCol > 0) fontesCol--; return 1; }
   if (k == SDLK_RIGHT) { if (fontesCol + 1 < fontesN()) fontesCol++; return 1; }
-  if (k == SDLK_UP)    { focoFontes = 0; focoTopo = 1; topoCol = modoLista ? G_TOPO_LISTA : G_TOPO_CARTOES; return 1; }
+  if (k == SDLK_UP)    { focoFontes = 0; focoTopo = 1; topoCol = topoColModo(); return 1; }
   if (k == SDLK_DOWN)  { focoFontes = 0; focoValido(); return 1; }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     if (!fontesOkDesde) { fontesOkDesde = agora ? agora : 1; fontesOkLongo = 0; }
@@ -4114,7 +4358,21 @@ static void topoAcionar(int item) {
     if (previewLigado) { previewUltLin = previewUltCol = -1; previewFocoMudou = 0; }
     else previewParar();
   }
+  else if (item == G_TOPO_FILMES) pedIr = 1;
+  else if (item == G_TOPO_AJUSTES) pedIr = 2;
+  else if (item == G_TOPO_VISTA) alternarModo();
+  else if (item == G_TOPO_FUNDIR) fundirAlternar();
   else if ((item == G_TOPO_LISTA) != modoLista) alternarModo();
+}
+static int topoColModo(void) {
+  if (gCanais()) return G_TOPO_CATEGORIAS;
+  return modoLista ? G_TOPO_LISTA : G_TOPO_CARTOES;
+}
+// Anda no cabecalho pulando os chips que este modo nao mostra.
+static void topoPasso(int dir) {
+  int c = topoCol + dir;
+  while (c >= 0 && c < G_TOPO_PRIMARIOS && topoOculto(c)) c += dir;
+  if (c >= 0 && c < G_TOPO_PRIMARIOS) topoCol = c;
 }
 
 void guia_evento(const SDL_Event *e) {
@@ -4158,7 +4416,7 @@ void guia_evento(const SDL_Event *e) {
       opcoesAberto = 0; return;
     }
     if (k == SDLK_UP && opcoesFoco > G_TOPO_ADDONS) opcoesFoco--;
-    if (k == SDLK_DOWN && opcoesFoco < G_TOPO_PREVIEW) opcoesFoco++;
+    if (k == SDLK_DOWN && opcoesFoco < G_TOPO_OPC_FIM) opcoesFoco++;
     if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat) {
       opcoesAberto = 0;
       topoAcionar(opcoesFoco);
@@ -4227,6 +4485,7 @@ void guia_evento(const SDL_Event *e) {
 
   // O painel de addons captura tudo que nao e Voltar (tratado acima).
   if (painel) { painelEvento(k, agora); return; }
+  if (verAberto) { versoesEvento(k, e->key.repeat); return; }
 
   // O painel de categorias captura as setas e o OK enquanto aberto.
   if (catAberto) {
@@ -4242,7 +4501,9 @@ void guia_evento(const SDL_Event *e) {
       return;
     }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_RIGHT) { catConfirmar(); return; }
-    if (k == SDLK_LEFT) { catFechar(); return; }
+    // ESQUERDA no painel nao faz nada: ele ja esta na borda esquerda. Antes
+    // ela fechava o painel e o segundo toque subia a lista inteira ate o
+    // cabecalho (relato do dono do fork). Voltar fecha; OK/DIREITA entram.
     return;
   }
 
@@ -4279,8 +4540,8 @@ void guia_evento(const SDL_Event *e) {
   // a barra de fontes (ou as linhas), OK age. CIMA nao faz nada.
   if (focoTopo) {
     dirSeg = 0;
-    if (k == SDLK_LEFT)  { if (topoCol > 0) topoCol--; return; }
-    if (k == SDLK_RIGHT) { if (topoCol + 1 < G_TOPO_PRIMARIOS) topoCol++; return; }
+    if (k == SDLK_LEFT)  { topoPasso(-1); return; }
+    if (k == SDLK_RIGHT) { topoPasso(1); return; }
     if (k == SDLK_DOWN)  { focoTopo = 0; if (barraVisivel()) fontesEntrar(); return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
       if (!e->key.repeat) topoAcionar(topoCol);
@@ -4295,7 +4556,7 @@ void guia_evento(const SDL_Event *e) {
     // Only a fresh Up at the first channel may leave the channel list.
     if (dir < 0 && fresco && focoLin == 0 && (!modoLista || focoCol == 0)) {
       focoTopo = 1; focoFontes = 0;
-      topoCol = modoLista ? G_TOPO_LISTA : G_TOPO_CARTOES;
+      topoCol = topoColModo();
       dirSeg = 0;
       return;
     }
@@ -4316,7 +4577,10 @@ void guia_evento(const SDL_Event *e) {
   // "agora") SOBE AO CABECALHO — Cartoes/Lista/Addons — de qualquer linha.
   // Pedido do dono (21/09/2026): "se quiser trocar algo tem que subir a lista
   // toda". BAIXO no cabecalho volta para a linha em que estava.
-  if (modoLista) {
+  if (gCanais()) {
+    if (k == SDLK_LEFT)  { if (!e->key.repeat) catAbrir(2, 0); return; }
+    if (k == SDLK_RIGHT) { if (!e->key.repeat) versoesAbrir(); return; }
+  } else if (modoLista) {
     if (k == SDLK_LEFT)  { if (janelaDesl > 0) janelaDesl -= G_L_PASSO_MIN;
                            else { if (barraVisivel()) fontesEntrar(); else { focoTopo = 1; topoCol = G_TOPO_LISTA; } dicaUsou(); } return; }
     if (k == SDLK_RIGHT) { if (janelaDesl < G_L_DESL_MAX) janelaDesl += G_L_PASSO_MIN; return; }
@@ -5360,6 +5624,36 @@ const char *guia_desc_livre(const char *desc, char *buf, size_t n) {
 // SEM GRADE (a maioria dos canais: ~60% do FrostView nao casa com o XMLTV) o
 // titulo grande e o proprio canal e a linha de meta diz "Sem grade de
 // programacao". Um estado limpo, em vez da pilha de barras vazias de antes.
+// O destaque do MODO CANAIS: nome grande, "CATEGORIA · Canal N · HD" e o selo
+// AO VIVO, com o programa no ar quando a grade tem. Sem descricao: a lista
+// comeca logo abaixo.
+static const char *canalResRotulo(const GCanal *c) {
+  int h = nv_res_do_texto(c->nome);
+  return h >= 2160 ? "4K" : h >= 1080 ? "FHD" : h >= 720 ? "HD" : h > 0 ? "SD" : NULL;
+}
+static void desenharHeroCanal(const GCanal *c, float ha, const EpgProg *p, int noAr) {
+  float x = G_AREA_X, w = G_C_COL, y = 136.0f;
+  char meta[220];
+  const char *res = canalResRotulo(c);
+  int nv = versoesContar(c);
+  size_t u;
+  y += txt_bloco(TXT_TITULO2, c->nome, 246, 247, 250, x, y, w, 66.0f, ha, 1) + 6.0f;
+  u = (size_t)snprintf(meta, sizeof meta, "%s", c->cat >= 0 ? i18n(cats[c->cat].nome) : "");
+  u += (size_t)snprintf(meta + u, sizeof meta - u, i18n("%sCanal %d"), u ? " \xe2\x80\xa2 " : "", c->numero);
+  if (res && u < sizeof meta) u += (size_t)snprintf(meta + u, sizeof meta - u, " \xe2\x80\xa2 %s", res);
+  if (nv > 1 && u < sizeof meta) snprintf(meta + u, sizeof meta - u, " \xe2\x80\xa2 %s", versoesRotulo(nv));
+  { TxtLinha t = txt_linha_corta(TXT_DET_META2, meta, 205, 207, 214, 255, w);
+    txt_desenhar_alpha(t, x, y, ha);
+    y += (float)t.h + 16.0f; }
+  { float sw = guia_selo_ao_vivo(x, y, ha);
+    if (p && p->titulo[0]) {
+      char prog[200];
+      snprintf(prog, sizeof prog, "%s%s", noAr ? "" : i18n("A seguir: "), p->titulo);
+      TxtLinha t = txt_linha_corta(TXT_DET_META2, prog, 196, 198, 206, 255, w - sw - 16.0f);
+      txt_desenhar_alpha(t, x + sw + 16.0f, y + (32.0f - (float)t.h) * 0.5f, ha);
+    } }
+}
+
 static void desenharHero(float a, time_t agoraT, time_t tFoco) {
   GCanal *c = linhaItem(focoLin, focoCol);
   GfxRect pv = { G_PREVIEW_X, G_PREVIEW_Y, G_PREVIEW_W, G_PREVIEW_H };
@@ -5437,6 +5731,8 @@ static void desenharHero(float a, time_t agoraT, time_t tFoco) {
     gfx_rect((GfxRect){pv.x, pv.y, pv.w, 130.0f}, 0, GFX_VEU_CSS, 0, 1, 1, 0,
              NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 0.85f * a);
   }
+
+  if (gCanais()) { desenharHeroCanal(c, ha, tem ? &p : NULL, noAr); return; }
 
   // Channel identity belongs with LIVE, below the header summary.
   { char num[16];
@@ -5658,7 +5954,10 @@ static void desenharPainelCategorias(float a) {
   // da tela e o que se ve e uma borda reta de alto a baixo. Com o canto
   // arredondado DENTRO da tela, o fundo aparecia pela quina.
   { GfxRect p = { x0 - 40.0f, -40.0f, G_CAT_W + 40.0f, NV_TELA_H + 80.0f };
-    materialPainelGuia(p, 28.0f, ea); }
+    // Modo canais: painel OPACO (a referencia do dono): o destaque e a lista
+    // atras nao vazam pelo vidro.
+    if (gCanais()) gfx_cor(p, 28.0f / p.h, 0.13f, 0.135f, 0.15f, ea);
+    else materialPainelGuia(p, 28.0f, ea); }
   // Titulo, linhas e rodape na MESMA coluna de texto (x0 + 56): antes o titulo
   // e o rodape ficavam a 48 e o texto das linhas a 56, e a borda esquerda do
   // bloco nao fechava.
@@ -5798,6 +6097,8 @@ static void haQuanto(long long quando, char *d, size_t n) {
 
 static void desenharFontes(float a) {
   float x0 = G_INFO_X, xm = G_INFO_X + G_INFO_W, y = gRetrato() ? G_HERO_Y + G_INFO_H - 112.0f : G_PREVIEW_H - 82.0f, h = 40.0f, x, alvo, xf = 0, wf = 0;
+  // Modo canais: os chips de fonte ficam a direita, logo abaixo do preview.
+  if (gCanais()) { x0 = G_PREVIEW_X + 60.0f; xm = G_AREA_DIR; y = G_PREVIEW_H + 24.0f; }
   float xs[2 + G_MAX_LTV], ws[2 + G_MAX_LTV];
   char rot[2 + G_MAX_LTV][96];
   int i, n = fontesN(), sel = chipDoFiltro(), tf = ajustes_tinta_foco();
@@ -6055,7 +6356,7 @@ static void desenharGrupos(float a) {
 // caminho de sempre. Gaveta, busca e painel sao camadas (so elas valem
 // enquanto abertas), e so com a animacao assentada.
 static int buscaEstado;   // declarada de novo com a busca, mais abaixo
-static int guiaCamadaAberta(void) { return catAberto || buscaEstado || painel || limparConfirm || opcoesAberto; }
+static int guiaCamadaAberta(void) { return catAberto || buscaEstado || painel || limparConfirm || opcoesAberto || verAberto; }
 #ifdef NV_TOUCH_UI
 static int guiaVazioTelefone(void) {
   return telefoneui_ativo() && aberta && !overlay && !nCanais &&
@@ -6180,6 +6481,11 @@ static void gTopoRotulos(const char **rot) {
   rot[G_TOPO_DIAG]    = i18n("Diagnóstico");
   rot[G_TOPO_LIMPAR]  = i18n("Limpar lista de canais");
   rot[G_TOPO_PREVIEW] = previewLigado ? i18n("Preview: sim") : i18n("Preview: não");
+  rot[G_TOPO_FILMES]  = i18n("Filmes e séries");
+  rot[G_TOPO_AJUSTES] = i18n("Ajustes");
+  rot[G_TOPO_VISTA]   = gCanais() ? i18n("Visualização: Canais")
+                      : modoLista ? i18n("Visualização: Guia") : i18n("Visualização: Cartões");
+  rot[G_TOPO_FUNDIR]  = fundirOn() ? i18n("Canais fundidos: sim") : i18n("Canais fundidos: não");
 }
 
 static void gTopoLarguras(const char **rot, float *w) {
@@ -6192,7 +6498,9 @@ static void gTopoLarguras(const char **rot, float *w) {
 // Four control groups stay below the title and clear of channel art.
 static void gTopoAjustar(float *w, float *xs, float right) {
   float x = G_AREA_X;
-  right = fminf(right, G_INFO_X + G_INFO_W);
+  for (int i = 0; i < G_TOPO_PRIMARIOS; i++) if (topoOculto(i)) w[i] = 0.0f;
+  // No modo canais a barra passa por cima do preview (veu no alto dele).
+  if (!gCanais()) right = fminf(right, G_INFO_X + G_INFO_W);
   float available = fmaxf(0.0f, right - x - 12.0f * (G_TOPO_PRIMARIOS - 2));
   float total = 0.0f;
   for (int i = 0; i < G_TOPO_PRIMARIOS; i++) total += w[i];
@@ -6208,6 +6516,7 @@ static void gTopoAjustar(float *w, float *xs, float right) {
   }
   for (int i = 0; i < G_TOPO_PRIMARIOS; i++) {
     xs[i] = x;
+    if (topoOculto(i)) continue;
     x += w[i] + (i == G_TOPO_CARTOES ? 0.0f : 12.0f);
   }
 }
@@ -6226,7 +6535,7 @@ static void gTopoMedir(void) {
 
 static void ponteiroOpcao(int i, int b) {
   (void)b;
-  if (opcoesAberto && i >= G_TOPO_ADDONS && i <= G_TOPO_PREVIEW) opcoesFoco = i;
+  if (opcoesAberto && i >= G_TOPO_ADDONS && i <= G_TOPO_OPC_FIM) opcoesFoco = i;
 }
 
 static void desenharOpcoes(float a) {
@@ -6236,16 +6545,16 @@ static void desenharOpcoes(float a) {
   gTopoRotulos(rot); gTopoLarguras(rot, w);
   gTopoAjustar(w, xs, G_INFO_X + G_INFO_W);
   float mw = 0;
-  for (int i = G_TOPO_ADDONS; i <= G_TOPO_PREVIEW; i++) mw = fmaxf(mw, w[i]);
+  for (int i = G_TOPO_ADDONS; i <= G_TOPO_OPC_FIM; i++) mw = fmaxf(mw, w[i]);
   mw = fminf(mw + 32.0f, gRetrato() ? G_AREA_W : G_INFO_W);
   float x = fmaxf(G_AREA_X, xs[G_TOPO_OPCOES] + w[G_TOPO_OPCOES] - mw);
   float y = G_CHIPS_Y + G_TOPO_H + 12.0f;
 #ifdef NV_TOUCH_UI
   if (gRetrato()) { x = G_AREA_X; y = gTopoFim + 12.0f; }
 #endif
-  GfxRect panel = {x, y, mw, 5 * 56.0f + 24.0f};
+  GfxRect panel = {x, y, mw, (G_TOPO_OPC_FIM - G_TOPO_ADDONS + 1) * 56.0f + 24.0f};
   gfx_vidro_ou_solido(panel, 28.0f / panel.h, GFX_VIDRO_DENS, a, .071f, .075f, .086f, .98f);
-  for (int i = G_TOPO_ADDONS; i <= G_TOPO_PREVIEW; i++) {
+  for (int i = G_TOPO_ADDONS; i <= G_TOPO_OPC_FIM; i++) {
     GfxRect row = {x + 12, y + 12 + (i - G_TOPO_ADDONS) * 56.0f, mw - 24, 56};
     int foco = i == opcoesFoco;
     if (foco) plrui_linha_foco(row, 20.0f, a);
@@ -6283,7 +6592,7 @@ static float desenharTopo(float a) {
 #endif
   seg0 = xs[G_TOPO_CARTOES];
   // Trilho do controle segmentado.
-  { GfxRect tr = { seg0, G_CHIPS_Y, w[G_TOPO_CARTOES] + w[G_TOPO_LISTA], G_TOPO_H };
+  if (!topoOculto(G_TOPO_CARTOES)) { GfxRect tr = { seg0, G_CHIPS_Y, w[G_TOPO_CARTOES] + w[G_TOPO_LISTA], G_TOPO_H };
 #ifdef NV_TOUCH_UI
     if (gRetrato()) tr.y = gTopoRects[G_TOPO_CARTOES].y;
 #endif
@@ -6293,6 +6602,7 @@ static float desenharTopo(float a) {
   for (i = 0; i < G_TOPO_PRIMARIOS; i++) {
     float f = animTopo[i];
     int seg = i == G_TOPO_CARTOES || i == G_TOPO_LISTA;
+    if (topoOculto(i)) continue;
     int sel = i == G_TOPO_PREVIEW ? previewLigado
             : i == G_TOPO_CATEGORIAS ? catAberto != 0
             : seg ? ((i == G_TOPO_LISTA) == modoLista) : 0;
@@ -6433,6 +6743,67 @@ static float gCel = 72.0f;
 // O canal no ar ganha a barra na cor de realce na coluna (so na faixa, onde
 // o foco pode estar longe dele).
 static const char *gIdNoAr = "";
+// LINHA DO MODO CANAIS: numero, logo numa placa, nome e a marca de resolucao.
+// O foco e a placa da linha com contorno no acento (o "cartao vermelho" da
+// referencia do dono). Duas passadas como a lista: superficie, depois texto.
+static void desenharLinhaCanal(GCanal *c, float y, int focada, float a, int passo, GfxRect *alvo) {
+  float h = G_L_CEL;
+  GfxRect row = { G_AREA_X - 8.0f, y - 2.0f, G_C_COL + 16.0f, h + 4.0f };
+  if (!c) return;
+  if (alvo) *alvo = row;
+  if (passo == 0) {
+    if (focada) {
+      float ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor((GfxRect){ row.x - 3.0f, row.y - 3.0f, row.w + 6.0f, row.h + 6.0f }, 16.0f / (row.h + 6.0f), ar, ag, ab, a);
+      gfx_cor(row, 14.0f / row.h, 0.16f, 0.165f, 0.18f, a);
+    } else gfx_cor(row, 14.0f / row.h, 1, 1, 1, 0.03f * a);
+    { GfxRect pl = { G_AREA_X + 64.0f, y + (h - 56.0f) * 0.5f, 104.0f, 56.0f };
+      gfx_cor(pl, 0.22f, 1, 1, 1, (focada ? 0.14f : 0.08f) * a); }
+    if (gIdNoAr[0] && !strcmp(c->id, gIdNoAr)) {
+      float ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor((GfxRect){ row.x + 2.0f, y + (h - 28.0f) * 0.5f, 4.0f, 28.0f }, 0.5f, ar, ag, ab, a);
+    }
+    return;
+  }
+  { char num[16];
+    snprintf(num, sizeof num, "%d", c->numero);
+    TxtLinha n = txt_linha(TXT_ILHA_HORA, num, focada ? 230 : 140, focada ? 230 : 142, focada ? 234 : 150, 255);
+    txt_desenhar_alpha(n, G_AREA_X + 40.0f - (float)n.w * 0.5f, y + (h - (float)n.h) * 0.5f, a); }
+  { GfxRect cx = { G_AREA_X + 68.0f, y + (h - 48.0f) * 0.5f, 96.0f, 48.0f };
+    logoNaCaixa(c, cx, 88.0f, 40.0f, G_LOGO_CLARO, a); }
+  { const char *res = canalResRotulo(c);
+    int nv = versoesContar(c);
+    float dir = G_AREA_X + G_C_COL - 12.0f, nx = G_AREA_X + 188.0f;
+    if (res) {
+      int fm = marca_resolucao(res);
+      if (fm >= 0) {
+        float mw = marca_formato_largura((FormatoMarca)fm, 26.0f);
+        marca_formato((FormatoMarca)fm, dir - mw, y + (h - 26.0f) * 0.5f, 26.0f, 0.86f, 0.87f, 0.90f, a);
+        dir -= mw + 14.0f;
+      }
+    }
+    if (nv > 1) {
+      // Canal fundido: quantas versoes e a seta de "DIREITA abre".
+      char vv[24];
+      snprintf(vv, sizeof vv, "%d", nv);
+      TxtLinha t = txt_linha(TXT_PG_ROTULO, vv, 230, 231, 236, 255);
+      GfxRect b = { dir - (float)t.w - 24.0f, y + (h - 30.0f) * 0.5f, (float)t.w + 24.0f, 30.0f };
+      gfx_cor(b, 0.5f, 1, 1, 1, 0.14f * a);
+      txt_desenhar_alpha(t, b.x + 12.0f, b.y + (b.h - (float)t.h) * 0.5f, a);
+      dir = b.x - 14.0f;
+    }
+    if (c->fav) {
+      TxtLinha st = txt_linha(TXT_DET_META2, "\xe2\x98\x85", 255, 214, 90, 255);
+      txt_desenhar_alpha(st, dir - (float)st.w, y + (h - (float)st.h) * 0.5f, a);
+      dir -= (float)st.w + 12.0f;
+    }
+    { int ct = focada ? 255 : 226;
+      TxtLinha t = txt_linha_corta(TXT_ILHA_NOME, c->nome, ct, ct, ct - 4, 255, fmaxf(40.0f, dir - nx));
+      txt_desenhar_alpha(t, nx, y + (h - (float)t.h) * 0.5f, a); } }
+}
+
 static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
                                time_t agoraT, time_t ini, time_t tFoco,
                                int passo, float agoraX, GfxRect *alvo) {
@@ -7486,7 +7857,7 @@ void guia_desenhar(Uint32 agora) {
                            overlay ? i18n("Guia de canais") : i18n("Guia TV"),
                            243, 242, 239, 255);
     float sx = G_AREA_X + (float)t.w + 20.0f;
-    txt_desenhar_alpha(t, G_AREA_X, G_TOPO_Y + (G_TOPO_H - (float)t.h) * 0.5f, a);
+    if (!gCanais()) txt_desenhar_alpha(t, G_AREA_X, G_TOPO_Y + (G_TOPO_H - (float)t.h) * 0.5f, a);
     if (estado == G_BAIXANDO && nCanais > 0)   // lista do cache na tela, rede atras
       snprintf(sub, sizeof sub, i18n("%d canais · %d categorias · atualizando…"), nCanais, nCats);
     else if (estado == G_BAIXANDO)
@@ -7529,7 +7900,7 @@ void guia_desenhar(Uint32 agora) {
                nCanais, nCats, "\xe2\x86\x91\xe2\x86\x93");
     { float subX = G_AREA_X;
       TxtLinha st = txt_linha_corta(gRetrato() ? TXT_DET_META2 : TXT_ILHA_HORA, sub, 150, 153, 162, 255,
-                                    gRetrato() ? G_AREA_W : G_INFO_W);
+                                    gRetrato() ? G_AREA_W : gCanais() ? G_C_COL : G_INFO_W);
       float subY = (gRetrato() ? gTopoFim : G_CHIPS_Y + G_TOPO_H) + 12.0f;
       (void)chipsX; (void)sx;
       txt_desenhar_alpha(st, subX, subY, a); } }
@@ -7553,8 +7924,13 @@ void guia_desenhar(Uint32 agora) {
     ajustes_acento(&ar, &ag, &ab);
     if (fimY > G_L_BASE) fimY = G_L_BASE;
     // Rows share the page surface and extend through the screen edges.
-    desenharRegua(a, ini);
-    gfx_recorte(0.0f, G_L_TOPO - 8.0f, NV_TELA_W, G_L_BASE - G_L_TOPO + 8.0f);
+    if (gCanais()) {
+      agoraVis = 0;
+      gfx_recorte(0.0f, G_L_TOPO - 8.0f, G_AREA_X + G_C_COL + 24.0f, G_L_BASE - G_L_TOPO + 8.0f);
+    } else {
+      desenharRegua(a, ini);
+      gfx_recorte(0.0f, G_L_TOPO - 8.0f, NV_TELA_W, G_L_BASE - G_L_TOPO + 8.0f);
+    }
     for (passo = 0; passo < 2; passo++) {
       float y = G_L_TOPO - rolL;
       for (l = 0; l < nLinhas(); l++) {
@@ -7565,7 +7941,16 @@ void guia_desenhar(Uint32 agora) {
         if (y + bloco < G_L_TOPO - 8.0f) { y += bloco; continue; }
         // Cabecalho de categoria DISCRETO: 22 px em cinza. A categoria e
         // contexto da lista, nao titulo — quem manda na tela e o heroi.
-        if (passo == 1) {
+        if (passo == 1 && gCanais()) {
+          // Categoria como TITULO de secao, com a contagem ao lado.
+          TxtLinha t = txt_linha_corta(TXT_ROW_TITULO, linhaNome(l), 240, 241, 244, 255, G_C_COL - 90.0f);
+          char cn[16];
+          snprintf(cn, sizeof cn, "%d", n);
+          TxtLinha q = txt_linha(TXT_DET_META2, cn, 150, 153, 162, 255);
+          float by = y + G_L_HEAD - 14.0f;
+          txt_desenhar_alpha(t, G_AREA_X + 4.0f, by - (float)t.h, a * dim);
+          txt_desenhar_alpha(q, G_AREA_X + 4.0f + (float)t.w + 14.0f, by - (float)q.h - 2.0f, a * dim);
+        } else if (passo == 1) {
           char cab[140];
           int at = 0;
           TxtLinha t;
@@ -7582,6 +7967,11 @@ void guia_desenhar(Uint32 agora) {
           if (passo == 0 && a > 0.99f)
             ponteiro_alvo_faixa(G_AREA_X - 14.0f, y - 4.0f, G_AREA_W + 28.0f, G_L_CEL + 8.0f,
                                 G_L_TOPO - 8.0f, G_L_BASE, ponteiroCanal, NULL, l, i);
+          if (gCanais()) {
+            desenharLinhaCanal(linhaItem(l, i), y, foc, a * dim, passo, foc ? &alvo : NULL);
+            if (foc && passo == 0) { focoAnelAlvo = alvo; focoAnelAlvo.y += rolL; focoAnelTem = 1; }
+            continue;
+          }
           if (passo == 0) {
             GfxRect row = {0, y - 4.0f, NV_TELA_W, G_L_CEL + 8.0f};
             if (foc) plrui_linha_foco(row, 0.0f, a * dim);
@@ -7742,7 +8132,9 @@ void guia_desenhar(Uint32 agora) {
 #define GUIA_FECHA_L i18n("OK troca de canal  ·  segure OK = favorito  ·  \xe2\x86\x90\xe2\x86\x92 adianta a grade  ·  segure \xe2\x86\x91\xe2\x86\x93 pula seção  ·  Voltar ou Azul fecha")
 #define GUIA_FECHA_G i18n("OK troca de canal  ·  segure OK = favorito  ·  segure \xe2\x86\x91\xe2\x86\x93 pula seção  ·  Voltar ou Azul fecha")
 #endif
-  { const char *dica = modoLista
+  { const char *dica = gCanais() && !overlay
+      ? i18n("OK assiste  ·  ← categorias  ·  → versões  ·  segure OK = opções  ·  Voltar sai")
+      : modoLista
       ? (overlay
          ? GUIA_FECHA_L
          : i18n("OK assiste  ·  segure OK = opções  ·  \xe2\x86\x90\xe2\x86\x92 adianta a grade  ·  \xe2\x86\x91 fontes  ·  Voltar sai"))
@@ -7775,6 +8167,7 @@ void guia_desenhar(Uint32 agora) {
     }
   }
   desenharOpcoes(a);
+  desenharVersoes(a);
   desenharPainelCategorias(a);
   buscaDesenhar(agora);
   if (painel) { if (paModo == 1) desenharPainelFiltros(a); else desenharPainelAddons(a); }
@@ -7835,7 +8228,7 @@ void guia_abrir_sessao(void) {
   estado = G_PARADO; recarregarPend = 0; recargaDoPainel = 0;
   nCanais = nCats = nFontes = nSabe = nFav = nFavOrd = 0;
   fontesOk = cacheLido = favLido = modoLido = previewLido = 0;
-  modoLista = previewLigado = 0; assinaturaPublicada = 0;
+  modoLista = modoCanais = previewLigado = 0; assinaturaPublicada = 0;
   falhas = xtFalha = xtHttp = 0;
   memset(&corte, 0, sizeof corte);
   memset(&ocultos, 0, sizeof ocultos); ocultosPerfil = -1;
@@ -7855,6 +8248,7 @@ void guia_abrir_sessao(void) {
   nLtvF = nVis = nZapL = 0; filtro = G_FILTRO_TODAS; filtroChave[0] = 0;
   focoFontes = fontesCol = fopAberto = gpAberto = limparConfirm = 0; perfilPrefs = -999;
   opcoesAberto = opcoesFoco = 0;
+  verAberto = verN = 0; fundirLigado = -1; fusAtivo = 0; pedIr = 0;
   catAberto = catFoco = dirSeg = okLongo = 0;
   catUlt = dirTick = ultNavCat = okDesde = 0;
   catAnim = catRol = catVelRol = 0.0f;

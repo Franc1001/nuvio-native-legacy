@@ -132,6 +132,11 @@ void guia_preview_rect(float *x, float *y, float *w, float *h);
 typedef struct { char id[80]; char nome[140]; int altura; } GuiaVariante;
 // O canal e as outras resolucoes dele na lista Xtream (ver guia.c); 0 = nao e Xtream.
 int  guia_variantes(const char *id, GuiaVariante *out, int max);
+// O mesmo canal em OUTRAS fontes/resolucoes (Xtream e M3U), para o player
+// tentar quando o canal nao abrir. Nao inclui o proprio canal.
+int  guia_reservas(const char *id, GuiaVariante *out, int max);
+// Chips da lista de canais: 1 = Filmes e series (home), 2 = Ajustes. Le e zera.
+int  guia_pediu_ir(void);
 // Canais da fileira em foco para o diagnostico da Live TV; `bases` (opcional)
 // recebe o addon de cada um, `grupo` o nome da fileira.
 int  guia_canais_para_teste(GuiaVariante *out, char bases[][600], int max, char *grupo, size_t ng);

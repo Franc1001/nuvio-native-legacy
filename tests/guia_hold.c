@@ -42,10 +42,22 @@ int main(void) {
     // Categories remains available through a fresh header action.
     topoCol = G_TOPO_CATEGORIAS;
     key(SDLK_RETURN, 0, 50, SDL_KEYDOWN); assert(catAberto == 2);
-    key(SDLK_LEFT, 0, 50, SDL_KEYDOWN); assert(!catAberto);
+    // Left inside the panel stays put (it used to close it, and a second
+    // Left then jumped all the way to the header).
+    key(SDLK_LEFT, 0, 50, SDL_KEYDOWN); assert(catAberto == 2);
+    key(SDLK_LEFT, 0, 50, SDL_KEYDOWN); assert(catAberto == 2);
+    key(SDLK_ESCAPE, 0, 50, SDL_KEYDOWN); assert(!catAberto);
     focoTopo = 0;
     key(SDLK_LEFT, 0, 50, SDL_KEYDOWN); assert(focoTopo);
   }
-  puts("PASS: held Down/Up scroll across categories, clamp at edges; fresh presses retain navigation");
+  // Channel-list mode: Left opens Categories; more Lefts never leave it.
+  modoCanais = 1; focoTopo = focoFontes = catAberto = 0; focoLin = 1; focoCol = 2;
+  key(SDLK_LEFT, 0, 600, SDL_KEYDOWN); assert(catAberto == 2 && !focoTopo);
+  key(SDLK_LEFT, 0, 600, SDL_KEYDOWN); assert(catAberto == 2 && !focoTopo);
+  key(SDLK_LEFT, 0, 600, SDL_KEYDOWN); assert(catAberto == 2 && !focoTopo);
+  key(SDLK_DOWN, 0, 600, SDL_KEYDOWN); assert(catFoco == 2);
+  key(SDLK_ESCAPE, 0, 600, SDL_KEYDOWN); assert(!catAberto && !focoTopo && focoLin == 1);
+  modoCanais = 0;
+  puts("PASS: held Down/Up scroll across categories, clamp at edges; Left never escapes the category panel");
   return 0;
 }

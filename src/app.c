@@ -1488,8 +1488,42 @@ static int montarCanalStalker(const char *id, const char *url) {
 // watchdog passa para a seguinte. Em Automatica o canal escolhido vai primeiro
 // e as variantes ficam de reserva.
 #define XT_VARIANTES_MAX 3
+// RESERVAS EM OUTRAS FONTES (fork): depois das fontes do proprio canal, o
+// mesmo canal nas outras contas Xtream e listas M3U (guia_reservas: mesmo
+// nome-base). O watchdog de canal passa para elas quando as primeiras morrem,
+// entao um provedor fora do ar nao derruba o canal.
+#define CANAL_RESERVAS_MAX 4
+static int anexarReservas(Stream *s, int n, int max) {
+  GuiaVariante r[CANAL_RESERVAS_MAX];
+  int nr = guia_reservas(player_id_canal(), r, CANAL_RESERVAS_MAX), k;
+  for (k = 0; k < nr && n < max; k++) {
+    Stream *d = &s[n];
+    memset(d, 0, sizeof *d);
+    if (xtream_e_id(r[k].id)) {
+      const char *ext[2];
+      int nf = xtream_formatos_canal(r[k].id, ext);
+      if (nf < 1 || !xtream_url_formato(r[k].id, ext[0], d->url, sizeof d->url)) continue;
+      snprintf(d->rotulo, sizeof d->rotulo, "Reserva (Xtream %s) · %s", !strcmp(ext[0], "ts") ? "TS" : "HLS", r[k].nome);
+      snprintf(d->provedor, sizeof d->provedor, "%s", "xtream");
+    } else {
+      char ua[256], ref[256];
+      size_t u = 0;
+      if (!guia_m3u_canal(r[k].id, d->url, sizeof d->url, ua, sizeof ua, ref, sizeof ref)) continue;
+      if (ua[0]) u += (size_t)snprintf(d->cabecalhos + u, sizeof d->cabecalhos - u, "User-Agent: %s\n", ua);
+      if (ref[0] && u < sizeof d->cabecalhos) snprintf(d->cabecalhos + u, sizeof d->cabecalhos - u, "Referer: %s\n", ref);
+      snprintf(d->rotulo, sizeof d->rotulo, "Reserva (M3U) · %s", r[k].nome);
+      snprintf(d->provedor, sizeof d->provedor, "%s", "m3u");
+      d->mp4 = strstr(d->url, ".mp4") != NULL;
+    }
+    d->altura = r[k].altura;
+    d->fileIdx = -1;
+    n++;
+  }
+  if (nr > 0) { printf("[livetv] %d reserva(s) em outras fontes\n", nr); fflush(stdout); }
+  return n;
+}
 static int resolverCanalXtream(void) {
-  static Stream s[3 * XT_VARIANTES_MAX];
+  static Stream s[3 * XT_VARIANTES_MAX + CANAL_RESERVAS_MAX];
   GuiaVariante v[XT_VARIANTES_MAX], ord[XT_VARIANTES_MAX];
   const char *ext[2];
   int k = xtream_formatos_canal(player_id_canal(), ext), i, j, n = 0, nv, no = 0;
@@ -1503,7 +1537,7 @@ static int resolverCanalXtream(void) {
   for (j = 0; j < nv; j++) if (nv_res_preferida(v[j].altura, alvo)) ord[no++] = v[j];
   for (j = 0; j < nv; j++) if (!nv_res_preferida(v[j].altura, alvo)) ord[no++] = v[j];
   for (j = 0; j < no; j++)
-    for (i = 0; i < k && n < (int)(sizeof s / sizeof *s); i++) {
+    for (i = 0; i < k && n < 3 * XT_VARIANTES_MAX; i++) {
       char url[NV_MEDIA_URL_MAX];
       const char *f = !strcmp(ext[i], "ts") ? "TS" : "HLS";
       if (!xtream_url_formato(ord[j].id, ext[i], url, sizeof url)) continue;
@@ -1511,7 +1545,7 @@ static int resolverCanalXtream(void) {
       // pelo proxy local — HLS (ou .ts que o painel responde com playlist) vira
       // TS continuo; o que ja e TS continuo o proxy redireciona direto. As
       // fontes diretas ficam atras, de reserva.
-      if (!i && !xtream_conexoes_limitadas() && guia_proxy_do_canal(player_id_canal(), ajustes_livetv_proxy()) && proxyts_disponivel() && n < (int)(sizeof s / sizeof *s) - 1) {
+      if (!i && !xtream_conexoes_limitadas() && guia_proxy_do_canal(player_id_canal(), ajustes_livetv_proxy()) && proxyts_disponivel() && n < 3 * XT_VARIANTES_MAX - 1) {
         snprintf(s[n].url, sizeof s[n].url, "%s%s", PROXYTS_PREFIXO, url);
         if (strcmp(ord[j].id, player_id_canal()) && ord[j].nome[0])
           snprintf(s[n].rotulo, sizeof s[n].rotulo, "Xtream (%s, proxy) · %s", f, ord[j].nome);
@@ -1531,6 +1565,7 @@ static int resolverCanalXtream(void) {
       n++;
     }
   if (!n) return -1;
+  n = anexarReservas(s, n, (int)(sizeof s / sizeof *s));
   if (nv > 1 || alvo)
     printf("[livetv] xtream: %d variante(s) do canal, %d fonte(s); resolucao principal %dp, primeira %s\n",
            nv, n, alvo, s[0].rotulo);
@@ -1543,19 +1578,22 @@ static int resolverCanalXtream(void) {
 // TS, cabecalhos em todo pedido, fonte direto de reserva) e o caminho de canal
 // de addon (urlCanal). A URL pode ter usuario e senha: nunca vai para o log.
 static int resolverCanalM3u(void) {
-  static Stream s;
+  static Stream lista[1 + CANAL_RESERVAS_MAX];
+  Stream *s = &lista[0];
+  int n;
   char ua[256], ref[256];
-  memset(&s, 0, sizeof s);
-  if (!guia_m3u_canal(player_id_canal(), s.url, sizeof s.url, ua, sizeof ua, ref, sizeof ref)) return -1;
+  memset(lista, 0, sizeof lista);
+  if (!guia_m3u_canal(player_id_canal(), s->url, sizeof s->url, ua, sizeof ua, ref, sizeof ref)) return -1;
   { size_t u = 0;
-    if (ua[0]) u += (size_t)snprintf(s.cabecalhos + u, sizeof s.cabecalhos - u, "User-Agent: %s\n", ua);
-    if (ref[0]) snprintf(s.cabecalhos + u, sizeof s.cabecalhos - u, "Referer: %s\n", ref); }
-  snprintf(s.rotulo, sizeof s.rotulo, "%s", "M3U");
-  snprintf(s.provedor, sizeof s.provedor, "%s", "m3u");
-  s.mp4 = strstr(s.url, ".mp4") != NULL;
-  s.fileIdx = -1;
-  stream_definir_lista(&s, 1);
-  printf("[livetv] m3u: 1 fonte%s%s\n", ua[0] ? ", com User-Agent" : "", ref[0] ? ", com Referer" : "");
+    if (ua[0]) u += (size_t)snprintf(s->cabecalhos + u, sizeof s->cabecalhos - u, "User-Agent: %s\n", ua);
+    if (ref[0]) snprintf(s->cabecalhos + u, sizeof s->cabecalhos - u, "Referer: %s\n", ref); }
+  snprintf(s->rotulo, sizeof s->rotulo, "%s", "M3U");
+  snprintf(s->provedor, sizeof s->provedor, "%s", "m3u");
+  s->mp4 = strstr(s->url, ".mp4") != NULL;
+  s->fileIdx = -1;
+  n = anexarReservas(lista, 1, 1 + CANAL_RESERVAS_MAX);
+  stream_definir_lista(lista, n);
+  printf("[livetv] m3u: %d fonte(s)%s%s\n", n, ua[0] ? ", com User-Agent" : "", ref[0] ? ", com Referer" : "");
   fflush(stdout);
   return 0;
 }
@@ -5569,6 +5607,13 @@ void app_atualizar(float dt, Uint32 agora) {
   if (tela == TELA_AJUSTES && ajustes_pediu_livetv_diag()) {
     ltdDoGuia = 0;
     trocarTela(TELA_LIVETV_DIAG);
+  }
+  // Chips da lista de canais (fork): "Filmes e series" volta a home,
+  // "Ajustes" abre os Ajustes na Live TV.
+  if (tela == TELA_GUIA) {
+    int ir = guia_pediu_ir();
+    if (ir == 1) { trocarTela(TELA_HOME); menu_definir_destino(MENU_INICIO); }
+    else if (ir == 2) { ajustes_abrir_no_guia(0); trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
   }
   if (tela == TELA_GUIA && guia_pediu_livetv_diag()) {
     ltdDoGuia = 1;

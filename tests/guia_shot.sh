@@ -19,9 +19,18 @@ for source in src/*.c src/dts/*.c; do
 done
 # src/guia.c e INCLUIDO pelo teste: desenharCard e a lista de canais sao
 # estaticos, e semear por dentro e o unico jeito de fotografar sem addon no ar.
+if [[ "$(uname -s)" == Darwin ]]; then
 cc "${sources[@]}" tests/guia_shot.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-guia-shot \
   -O1 -g \
   -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
   -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined
+else
+# Linux: same harness on GLES2 (run under xvfb-run on a headless box).
+read -r -a sdk_flags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+read -r -a sdk_libs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+cc "${sources[@]}" tests/guia_shot.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-guia-shot \
+  -O1 -g -std=gnu11 -DNV_LINUX_DESKTOP -DGL_UNPACK_ROW_LENGTH=0x0CF2 "${sdk_flags[@]}" \
+  "${sdk_libs[@]}" -lz -lGLESv2 -pthread -lm -ldl -Wno-deprecated-declarations
+fi
 ${TMPDIR:-/tmp}/nuvio-guia-shot "$@"

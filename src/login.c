@@ -469,4 +469,8 @@ void login_desenhar(Uint32 agora) {
   }
 }
 
-int login_concluido(void) { return sessao_logada(); }
+// FORK: SEM CONTA NUVIO. A pessoa configura tudo a mao nesta TV (contas de
+// TV ao vivo, addons por URL, perfis locais): o app abre direto na home, sem
+// tela de login, e nada sincroniza com o servidor de conta.
+int login_sem_conta(void) { return 1; }
+int login_concluido(void) { return 1; }

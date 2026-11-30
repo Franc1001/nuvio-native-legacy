@@ -1639,9 +1639,10 @@ static void ajDesenharAddons(int foco) {
   for (i = 0; i < n; i++) if (live ? addonsui_addon_ao_vivo(i) : addons_ativo(i)) lig++;
   ajFundoPagina();
   snprintf(val, sizeof val, i18n("%d de %d"), lig, n);
-  snprintf(sub, sizeof sub, "%s", n ? i18n(live ? "TV ao vivo" : "Ligados nesta TV") : i18n("Nenhum addon nesta conta."));
+  snprintf(sub, sizeof sub, "%s", n ? i18n(live ? "TV ao vivo" : "Ligados nesta TV") : i18n(login_sem_conta() ? "Nenhum addon ainda." : "Nenhum addon nesta conta."));
   ajSubCabecalho("aj_puzzle", "Fontes e addons", live ? "TV ao vivo" : "Addons", n ? val : "", sub);
-  if (foco > (live ? n - 1 : n + 2)) foco = live ? n - 1 : n + 2;
+  int semConta = login_sem_conta(), fim = semConta ? n + 1 : n + 2;
+  if (foco > (live ? n - 1 : fim)) foco = live ? n - 1 : fim;
   if (foco < 0) foco = 0;
   { static char apoio[128][96];
     for (i = 0; i < n; i++) {
@@ -1653,19 +1654,24 @@ static void ajDesenharAddons(int foco) {
       }
       L[i] = (AjSubLinha){ addons_nome(i), apoio[i], NULL, live ? addonsui_addon_ao_vivo(i) : addons_ativo(i), 0, 0 };
     } }
-  L[n] = (AjSubLinha){ "Sincronizar addons", ajSyncAddonsApoio(), "aj_rotate-cw", -1, 0, 1 };
-  L[n + 1] = (AjSubLinha){ "TV ao vivo", "Os addons selecionados ignoram os filtros de fontes.", "aj_tv-minimal-play", -1, 0, 1 };
-  L[n + 2] = (AjSubLinha){ "Adicionar addon por URL", "Fica nesta TV, mesmo depois de sincronizar.", "aj_plus", -1, 1, 1 };
+  // Fork sem conta: "Adicionar addon por URL" no lugar de "Sincronizar addons".
+  { const AjSubLinha url = { "Adicionar addon por URL", semConta ? "Fica guardado nesta TV." : "Fica nesta TV, mesmo depois de sincronizar.", "aj_plus", -1, 1, 1 };
+    L[n] = semConta ? url : (AjSubLinha){ "Sincronizar addons", ajSyncAddonsApoio(), "aj_rotate-cw", -1, 0, 1 };
+    L[n + 1] = (AjSubLinha){ "TV ao vivo", "Os addons selecionados ignoram os filtros de fontes.", "aj_tv-minimal-play", -1, 0, 1 };
+    if (!semConta) L[n + 2] = url; }
   { int manual = !live && foco < n && addonsmanual_e(addons_base(foco));
-    AjDica d[4] = { { "OK", !live && foco == n ? "Sincronizar addons" : !live && foco == n + 2 ? "Adicionar" : "Mudar" },
+    int naUrl = !live && foco == (semConta ? n : n + 2);
+    AjDica d[4] = { { "OK", naUrl ? "Adicionar" : !live && foco == n ? "Sincronizar addons" : "Mudar" },
                     { "↑ ↓", "Navegar" }, { "→", "Remover" }, { "Voltar", "Fontes e addons" } };
     if (!manual) d[2] = d[3];
-    ajSubLista(L, live ? n : n + 3, foco, d, manual ? 4 : 3, NULL, addonsui_ponteiro); }
+    ajSubLista(L, live ? n : fim + 1, foco, d, manual ? 4 : 3, NULL, addonsui_ponteiro); }
   snprintf(k, sizeof k, "%s · %s", i18n("Fontes e addons"), i18n("Addons"));
   if (live) ajSubInspetor(AJ_ADDONS, k, n ? addons_nome(foco) : "TV ao vivo", i18n("Os addons selecionados ignoram os filtros de fontes."));
   else if (foco == n + 1) ajSubInspetor(AJ_ADDONS, k, "TV ao vivo", i18n("Os addons selecionados ignoram os filtros de fontes."));
-  else if (foco == n + 2) ajSubInspetor(AJ_ADDONS, k, "Adicionar addon por URL",
-                                        i18n("Cole ou digite o endereço do manifest.json. O addon fica nesta TV e no perfil atual, mesmo quando a conta sincroniza. → num addon adicionado aqui o remove."));
+  else if (foco == (semConta ? n : n + 2))
+    ajSubInspetor(AJ_ADDONS, k, "Adicionar addon por URL",
+                  i18n(semConta ? "Cole ou digite o endereço do manifest.json. O addon fica guardado nesta TV, no perfil atual. → num addon adicionado aqui o remove."
+                                : "Cole ou digite o endereço do manifest.json. O addon fica nesta TV e no perfil atual, mesmo quando a conta sincroniza. → num addon adicionado aqui o remove."));
   else if (foco == n) ajSubInspetor(AJ_ADDONS, k, "Sincronizar addons", i18n(ajSyncAddonsApoio()));
   else if (n > 0) {
     const char *base0 = addons_base(foco);
@@ -1678,13 +1684,14 @@ static void ajDesenharAddons(int foco) {
       snprintf(host, sizeof host, "%.*s", (int)strcspn(p, "/"), p);
     }
     snprintf(forn, sizeof forn, "%s", ajAddonFornece(foco));
-    y = ajSubInspetor(AJ_ADDONS, k, addons_nome(foco), i18n("Os addons vêm da sua conta Nuvio. Ligar e desligar aqui vale só nesta TV, até a próxima sincronização."));
+    y = ajSubInspetor(AJ_ADDONS, k, addons_nome(foco), i18n(semConta ? "Ligar e desligar aqui fica guardado nesta TV."
+                                                                     : "Os addons vêm da sua conta Nuvio. Ligar e desligar aqui vale só nesta TV, até a próxima sincronização."));
     if (y + 3 * 57.0f <= ir.y + ir.h) {
       y += aj2Meta(i18n("Fornece"), forn, ir.x, y, ir.w, 1);
       y += aj2Meta(i18n("Nesta TV"), i18n(addons_ativo(foco) ? "Ligado" : "Desligado"), ir.x, y, ir.w, 1);
       aj2Meta(i18n("Endereço"), host, ir.x, y, ir.w, 1);
     }
-  } else ajSubInspetor(AJ_ADDONS, k, "Addons", i18n("Nenhum addon nesta conta."));
+  } else ajSubInspetor(AJ_ADDONS, k, "Addons", i18n(semConta ? "Nenhum addon ainda. Use \"Adicionar addon por URL\"." : "Nenhum addon nesta conta."));
 }
 
 // PONTEIRO (#99) NAS FOLHAS "PERMITIDOS" E "ORDEM": a linha (e, na ordem, o

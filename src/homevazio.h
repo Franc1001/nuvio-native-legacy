@@ -13,5 +13,7 @@ int  homevazio_ativo(int fileiras);
 void homevazio_desenhar(float alfa);
 // OK no botao "Sincronizar addons". 1 se consumiu a tecla.
 int  homevazio_evento(const SDL_Event *e);
+// Fork sem conta: o botao pediu a tela de addons (consumido na leitura).
+int  homevazio_pediu_addons(void);
 
 #endif

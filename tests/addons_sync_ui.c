@@ -21,6 +21,8 @@ int addons_alternar(int i) { assert(i >= 0 && i < total); trocas++; return 1; }
 #include "teclado.h"
 static int tecAberto, tecRes, adicionados, removidos, manualIdx = -1, manualAtivo = -1;
 static char tecTexto[256];
+static int semConta;
+int login_sem_conta(void) { return semConta; }
 int addonsmanual_adicionar(const char *t) { assert(!strcmp(t, "torrentio.strem.fun")); adicionados++; total++; return ADDM_OK; }
 int addonsmanual_e(const char *b) { int i; return sscanf(b, "addon-%d", &i) == 1 && i == manualIdx; }
 int addonsmanual_remover(const char *b) { assert(addonsmanual_e(b)); removidos++; return 1; }
@@ -89,6 +91,17 @@ int main(void) {
   addonsui_ponteiro(0, 0); tecla(SDLK_RIGHT); assert(!removidos);
   addonsui_ponteiro(3, 0); tecla(SDLK_RETURN); assert(manualAtivo == 1);
   tecla(SDLK_RIGHT); assert(removidos == 1);
+  // Fork sem conta: "Adicionar por URL" fica na linha n (no lugar de
+  // "Sincronizar addons") e a lista acaba em "TV ao vivo" (n+1).
+  semConta = 1; total = 2; { int antes = adicionados, ped = pedidos;
+    addonsui_abrir();
+    for (int i = 0; i < 6; i++) tecla(SDLK_DOWN);
+    assert(addonsui_foco() == 3);
+    tecla(SDLK_UP); assert(addonsui_foco() == 2);
+    tecla(SDLK_RETURN); assert(addonsui_digitando() && pedidos == ped);
+    tecla(SDLK_RETURN); addonsui_atualizar(0.016f, 0);
+    assert(!addonsui_digitando() && adicionados == antes + 1); }
+  semConta = 0;
   puts("addons_sync_ui: ok (manual add-on by URL: keyboard, install, toggle, remove)");
   puts("addons_sync_ui: ok (empty list, 128 addons, remote, pointer, busy)");
 }

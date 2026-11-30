@@ -14,6 +14,7 @@
 #include "streams.h"
 #include "addonsmanual.h"
 #include "teclado.h"
+#include "login.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -131,7 +132,9 @@ static void urlRemover(int i) {
 
 void addonsui_evento(const SDL_Event *e) {
   int n = addons_n();
-  int ultimo = aoVivo ? (n > 0 ? n - 1 : 0) : n + 2;
+  // Fork sem conta (login_sem_conta): "Adicionar por URL" toma o lugar de
+  // "Sincronizar addons" (linha n) e a lista acaba em "TV ao vivo" (n+1).
+  int ultimo = aoVivo ? (n > 0 ? n - 1 : 0) : n + (login_sem_conta() ? 1 : 2);
   if (digitando) { teclado_evento(e); return; }
   if (foco > ultimo) foco = ultimo;
   pediuRelogio = 0;
@@ -141,9 +144,9 @@ void addonsui_evento(const SDL_Event *e) {
     case SDLK_DOWN:   if (foco < ultimo) foco++; break;
     case SDLK_RETURN: case SDLK_KP_ENTER:
       if (aoVivo) { if (foco < n) alternarAoVivo(foco); break; }
-      if (foco == n) { sincronizar(); break; }
+      if (foco == n) { if (login_sem_conta()) urlAbrir(); else sincronizar(); break; }
       if (foco == n + 1) { aoVivo = 1; foco = 0; scrollY = 0; break; }
-      if (foco == n + 2) { urlAbrir(); break; }
+      if (!login_sem_conta() && foco == n + 2) { urlAbrir(); break; }
       if (n > 0) {
         int lig = addons_alternar(foco); mexeu = 1;
         if (addonsmanual_e(addons_base(foco))) addonsmanual_ativo(addons_base(foco), lig);
@@ -164,7 +167,7 @@ void addonsui_evento(const SDL_Event *e) {
 // setas). O desenho mora em ajustes_ux_ilha.inc (ajSubLista).
 void addonsui_ponteiro(int i, int b) {
   (void)b;
-  int n = addons_n(), ultimo = aoVivo ? n - 1 : n + 2;
+  int n = addons_n(), ultimo = aoVivo ? n - 1 : n + (login_sem_conta() ? 1 : 2);
   if (sair || i < 0 || i > ultimo || i == foco) return;
   foco = i;
 }

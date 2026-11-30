@@ -75,6 +75,7 @@
 #include "botoes.h"
 #include "ponteiro.h"
 #include "addonsui.h"
+#include "login.h"
 #include "addonsmanual.h"
 #include "pluginsui.h"
 #include <math.h>
@@ -3158,6 +3159,9 @@ static int ajOpcaoDisponivel(int op) {
                    op == AJ_FONTE_REGEX_MODELO || op == AJ_ENQUETES ||
                    op == AJ_PERFIL_PESQ || op == AJ_PERFIL_EDITAR || op == AJ_PERFIL_INFANTIL ||
                    op == AJ_TRAKT || op == AJ_SIMKL || op == AJ_DISCORD || op == AJ_SAIR)) return 0;
+  // FORK: sem conta Nuvio (login_sem_conta): nada de sair da conta nem de
+  // estado da sincronizacao.
+  if (login_sem_conta() && (op == AJ_SAIR || op == AJ_SYNC)) return 0;
   if (op == AJ_AMPLIAR_UI)
     return painel4k() && !telefoneui_ativo();
   if (op == AJ_ARTE_TOM) return valor[AJ_TEMA] == AJ_TEMA_DINAMICA;
@@ -11262,7 +11266,7 @@ int ajustes_teste_quadro(const char *id) {
         addons_manifesto_lido(k, man);
         if ((k == 4 || k == 7) && addons_ativo(k)) addons_alternar(k);
       }
-    ajQuadroAddons = !strcmp(id, "addons-url") ? addons_n() + 3 : strcmp(id, "addons-sync") ? 2 : addons_n() + 1;
+    ajQuadroAddons = !strcmp(id, "addons-url") ? addons_n() + (login_sem_conta() ? 1 : 3) : strcmp(id, "addons-sync") ? 2 : addons_n() + 1;
   }
   else if (!strcmp(id, "plugins")) { ajArteFundoN = 3; ajQuadroPlugins = 1; }
   else return 0;

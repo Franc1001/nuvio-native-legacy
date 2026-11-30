@@ -12,6 +12,8 @@
 #include "sessao.h"
 #include "fontefalha.h"
 #include "streams.h"
+#include "addonsmanual.h"
+#include "teclado.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -24,6 +26,8 @@
 #define RAIO       0.13f
 
 static int   foco, sair, pediuRelogio, aoVivo;
+// Fork: 1 = o teclado de "Adicionar addon por URL" esta aberto.
+static int   digitando;
 // 1 quando alguem ligou ou desligou algum addon nesta visita. Ver a nota em
 // addonsui_quer_sair.
 static int   mexeu;
@@ -31,7 +35,7 @@ static float scrollY;
 static float animFoco[128];
 
 void addonsui_abrir(void) {
-  aoVivo = 0; foco = 0; sair = 0; pediuRelogio = 0; mexeu = 0; scrollY = 0.0f;
+  aoVivo = 0; foco = 0; sair = 0; pediuRelogio = 0; mexeu = 0; scrollY = 0.0f; digitando = 0;
   // Sonda aqui e nao no arranque: sao N viagens de rede, e elas so interessam
   // a quem abriu esta tela. Quem ja respondeu nao e consultado de novo.
   addons_sondar_manifestos();
@@ -88,9 +92,47 @@ static void alternarAoVivo(int i) {
   }
   stream_filtro_atualizar();
 }
+// ADICIONAR ADDON POR URL (fork): a linha depois de "TV ao vivo" (foco n+2).
+// O teclado aceita o que uma URL de manifesto tem; do celular ou do teclado do
+// sistema chega colado inteiro. Ver addonsmanual.c.
+#define ADDM_ALFABETO "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:/-_~%?=&+@!$*,;()[]|"
+static void urlAbrir(void) {
+  teclado_contexto(i18n("Fontes e addons"));
+  teclado_abrir_com("Adicionar addon por URL",
+                    "Cole ou digite o endereço do manifest.json do addon. Ex.: torrentio.strem.fun/manifest.json",
+                    TECLADO_LONGO, ADDM_ALFABETO, "");
+  digitando = 1;
+}
+static void urlConcluir(const char *texto) {
+  int r = addonsmanual_adicionar(texto);
+  const char *msg = r == ADDM_OK ? i18n("Addon adicionado nesta TV.")
+                  : r == ADDM_JA_TEM ? i18n("Esse addon já está na lista.")
+                  : r == ADDM_CHEIA ? i18n("A lista de addons está cheia.")
+                  : i18n("Endereço inválido. Use a URL do manifest.json do addon.");
+  ilha_avisar("addon-url", ILHA_INFO, "aj_puzzle", msg, 4000u, 0);
+  if (r == ADDM_OK) {
+    mexeu = 1;
+    foco = addons_n() - 1;   // o novo, no fim da lista
+    addons_sondar_manifestos();
+  }
+}
+int addonsui_digitando(void) { return digitando; }
+// Direita num addon adicionado a mao tira ele (os da conta saem pela conta).
+static void urlRemover(int i) {
+  const char *b = addons_base(i);
+  char base[NV_ADDON_URL_MAX];
+  if (!b || !addonsmanual_e(b)) return;
+  snprintf(base, sizeof base, "%s", b);
+  if (addonsmanual_remover(base)) {
+    mexeu = 1;
+    ilha_avisar("addon-url", ILHA_INFO, "aj_puzzle", i18n("Addon removido desta TV."), 4000u, 0);
+  }
+}
+
 void addonsui_evento(const SDL_Event *e) {
   int n = addons_n();
-  int ultimo = aoVivo ? (n > 0 ? n - 1 : 0) : n + 1;
+  int ultimo = aoVivo ? (n > 0 ? n - 1 : 0) : n + 2;
+  if (digitando) { teclado_evento(e); return; }
   if (foco > ultimo) foco = ultimo;
   pediuRelogio = 0;
   if (e->type != SDL_KEYDOWN) return;
@@ -101,7 +143,14 @@ void addonsui_evento(const SDL_Event *e) {
       if (aoVivo) { if (foco < n) alternarAoVivo(foco); break; }
       if (foco == n) { sincronizar(); break; }
       if (foco == n + 1) { aoVivo = 1; foco = 0; scrollY = 0; break; }
-      if (n > 0) { addons_alternar(foco); mexeu = 1; }
+      if (foco == n + 2) { urlAbrir(); break; }
+      if (n > 0) {
+        int lig = addons_alternar(foco); mexeu = 1;
+        if (addonsmanual_e(addons_base(foco))) addonsmanual_ativo(addons_base(foco), lig);
+      }
+      break;
+    case SDLK_RIGHT:
+      if (!aoVivo && foco < n) urlRemover(foco);
       break;
     case SDLK_AC_BACK: case SDLK_ESCAPE: case SDLK_BACKSPACE: case SDLK_LEFT:
       if (aoVivo) { aoVivo = 0; foco = n + 1; scrollY = 0; }
@@ -115,7 +164,7 @@ void addonsui_evento(const SDL_Event *e) {
 // setas). O desenho mora em ajustes_ux_ilha.inc (ajSubLista).
 void addonsui_ponteiro(int i, int b) {
   (void)b;
-  int n = addons_n(), ultimo = aoVivo ? n - 1 : n + 1;
+  int n = addons_n(), ultimo = aoVivo ? n - 1 : n + 2;
   if (sair || i < 0 || i > ultimo || i == foco) return;
   foco = i;
 }
@@ -124,7 +173,13 @@ int addonsui_foco(void) { return foco; }
 void addonsui_atualizar(float dt, Uint32 agora) {
   int i, n = addons_n();
   float alvo;
-  (void)agora;
+  if (digitando) {
+    int r;
+    teclado_atualizar(dt, agora);
+    r = teclado_resultado();
+    if (r == TECLADO_PRONTO) { digitando = 0; urlConcluir(teclado_texto()); }
+    else if (r == TECLADO_CANCELOU) digitando = 0;
+  }
   for (i = 0; i < n && i < 128; i++)
     animFoco[i] = anim_mola(animFoco[i], i == foco ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   // Rolagem que mantem a linha focada dentro da area util, como em Ajustes.
@@ -158,8 +213,8 @@ static const char *capacidades(int i) {
 // A TELA DE ADDONS NO GLASS UI (mockup de Ajustes, quadro "addons"): o mesmo
 // arranjo de ilhas de Ajustes, desenhado por ajustes.c (que tem as pecas).
 void addonsui_desenhar(Uint32 agora) {
-  (void)agora;
   ajustes_desenhar_addons(foco);
+  if (digitando) teclado_desenhar(agora);
 }
 
 #ifdef AJUSTES_TESTE

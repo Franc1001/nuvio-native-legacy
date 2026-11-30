@@ -93,6 +93,7 @@
 #include "seguro.h"
 #include "video.h"
 #include "addons.h"
+#include "addonsmanual.h"
 #include "watchstate_envio.h"
 #include "ajustes.h"
 #include "perfiltv.h"
@@ -1746,6 +1747,7 @@ int main(int argc, char **argv) {
   // A configuracao de addons mora junto da arte. Ausente, o app segue com a
   // lista de exemplo — nunca fica sem nada para mostrar. addons.c olha a pasta
   // gravavel primeiro: a lista da CONTA e guardada la e sobrevive a recarga.
+  addonsmanual_iniciar();   // fork: addons adicionados a mao entram em toda lista
   addons_carregar(dirArte);
   wsenvio_iniciar();   // retoma o diario mesmo sem nova reproducao
   // Plugins Nuvio (F09, desligados por padrao): estado da conta+perfil e a

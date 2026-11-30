@@ -18,8 +18,17 @@ sources=()
 for source in src/*.c src/dts/*.c; do
   if [ "$source" != src/main.c ]; then sources+=("$source"); fi
 done
+if [[ "$(uname -s)" == Darwin ]]; then
 cc -DAJUSTES_TESTE "${sources[@]}" tests/ajustes_shot.c -Isrc -o "${NUVIO_SHOT_BIN:-${TMPDIR:-/tmp}/nuvio-ajustes-shot}" \
   -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
   -Wno-deprecated-declarations -Wno-macro-redefined
+else
+# Linux: same harness on GLES2 (run under xvfb-run on a headless box).
+read -r -a sdk_flags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+read -r -a sdk_libs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+cc -DAJUSTES_TESTE "${sources[@]}" tests/ajustes_shot.c -Isrc -o "${NUVIO_SHOT_BIN:-${TMPDIR:-/tmp}/nuvio-ajustes-shot}" \
+  -O1 -g -std=gnu11 -DNV_LINUX_DESKTOP -DGL_UNPACK_ROW_LENGTH=0x0CF2 "${sdk_flags[@]}" \
+  "${sdk_libs[@]}" -lz -lGLESv2 -pthread -lm -ldl -Wno-deprecated-declarations
+fi
 "${NUVIO_SHOT_BIN:-${TMPDIR:-/tmp}/nuvio-ajustes-shot}" "$@"

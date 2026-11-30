@@ -4039,19 +4039,58 @@ AddonIdentidadeEstado addons_identidade_estado(const char *id) {
   return estado;
 }
 
+// ADDONS ADICIONADOS A MAO (fork): a lista que a pessoa digitou nesta TV,
+// guardada fora da conta (addonsmanual.c). Toda lista que chega — a da conta,
+// o addons.txt do pacote, a lista vazia de quem saiu — ganha esses no fim, para
+// que a proxima sincronizacao nao os apague. Sem o gancho (testes, builds sem o
+// modulo) nada muda.
+static int (*extrasFn)(AddonRemoto *saida, int max);
+void addons_definir_extras(int (*f)(AddonRemoto *saida, int max)) { extrasFn = f; }
+static AddonRemoto extrasBuf[ADD_MAX];
+static int extrasLer(void) {
+  int k = extrasFn ? extrasFn(extrasBuf, ADD_MAX) : 0;
+  return k > 0 ? k : 0;
+}
+// Acrescenta no fim da lista atual (com a trava ja tomada) o que faltar.
+static void extrasAnexarSemTrava(void) {
+  int k = extrasLer(), i, antes = nAddon;
+  for (i = 0; i < k; i++) {
+    int n0 = nAddon;
+    if (adicionarSemTrava(extrasBuf[i].nome, extrasBuf[i].url) && nAddon > n0 && !extrasBuf[i].ativo)
+      addon[nAddon - 1].ativo = 0;
+  }
+  if (nAddon > antes) { printf("[addons] %d adicionado(s) a mao nesta TV\n", nAddon - antes); fflush(stdout); }
+}
+
 // Published configuration is copied before starting asynchronous requests.
 int addons_carregar(const char *dirArte) {
   int r;
   pthread_mutex_lock(&addonTrava);
   r = carregarSemTrava(dirArte);
+  extrasAnexarSemTrava();
   pthread_mutex_unlock(&addonTrava);
   return r;
 }
 
 int addons_definir_lista(const AddonRemoto *nova, int n) {
-  int r;
+  static AddonRemoto junta[ADD_MAX];
+  int r, k;
   pthread_mutex_lock(&addonTrava);
-  r = definirListaSemTrava(nova, n);
+  k = n > 0 ? extrasLer() : 0;
+  if (k) {
+    // A lista JUNTA e que e comparada com a atual: comparar so a da conta daria
+    // "mudou" a cada ciclo e jogaria fora o que a sonda aprendeu.
+    int m = 0, i, j;
+    char ci[NV_ADDON_URL_MAX], cj[NV_ADDON_URL_MAX];
+    for (i = 0; i < n && m < ADD_MAX; i++) junta[m++] = nova[i];
+    for (i = 0; i < k && m < ADD_MAX; i++) {
+      int dup = 0;
+      nv_addon_chave(extrasBuf[i].url, ci, sizeof ci);
+      for (j = 0; j < n && !dup; j++) { nv_addon_chave(nova[j].url, cj, sizeof cj); dup = !strcmp(ci, cj); }
+      if (!dup) junta[m++] = extrasBuf[i];
+    }
+    r = definirListaSemTrava(junta, m);
+  } else r = definirListaSemTrava(nova, n);
   pthread_mutex_unlock(&addonTrava);
   return r;
 }
@@ -4078,6 +4117,7 @@ int addons_alternar(int i) {
 void addons_esquecer(void) {
   pthread_mutex_lock(&addonTrava);
   esquecerSemTrava();
+  extrasAnexarSemTrava();
   pthread_mutex_unlock(&addonTrava);
 }
 

@@ -1641,20 +1641,31 @@ static void ajDesenharAddons(int foco) {
   snprintf(val, sizeof val, i18n("%d de %d"), lig, n);
   snprintf(sub, sizeof sub, "%s", n ? i18n(live ? "TV ao vivo" : "Ligados nesta TV") : i18n("Nenhum addon nesta conta."));
   ajSubCabecalho("aj_puzzle", "Fontes e addons", live ? "TV ao vivo" : "Addons", n ? val : "", sub);
-  if (foco > (live ? n - 1 : n + 1)) foco = live ? n - 1 : n + 1;
+  if (foco > (live ? n - 1 : n + 2)) foco = live ? n - 1 : n + 2;
   if (foco < 0) foco = 0;
   { static char apoio[128][96];
     for (i = 0; i < n; i++) {
       snprintf(apoio[i], sizeof apoio[i], "%s", ajAddonFornece(i));   // ajAddonFornece devolve um buffer so
+      // Fork: o adicionado a mao diz que e desta TV (a conta nao o tem).
+      if (!live && addonsmanual_e(addons_base(i))) {
+        size_t u = strlen(apoio[i]);
+        snprintf(apoio[i] + u, sizeof apoio[i] - u, "%s%s", u ? "  ·  " : "", i18n("adicionado nesta TV"));
+      }
       L[i] = (AjSubLinha){ addons_nome(i), apoio[i], NULL, live ? addonsui_addon_ao_vivo(i) : addons_ativo(i), 0, 0 };
     } }
   L[n] = (AjSubLinha){ "Sincronizar addons", ajSyncAddonsApoio(), "aj_rotate-cw", -1, 0, 1 };
   L[n + 1] = (AjSubLinha){ "TV ao vivo", "Os addons selecionados ignoram os filtros de fontes.", "aj_tv-minimal-play", -1, 0, 1 };
-  { AjDica d[3] = { { "OK", !live && foco == n ? "Sincronizar addons" : "Mudar" }, { "↑ ↓", "Navegar" }, { "Voltar", "Fontes e addons" } };
-    ajSubLista(L, live ? n : n + 2, foco, d, 3, NULL, addonsui_ponteiro); }
+  L[n + 2] = (AjSubLinha){ "Adicionar addon por URL", "Fica nesta TV, mesmo depois de sincronizar.", "aj_plus", -1, 1, 1 };
+  { int manual = !live && foco < n && addonsmanual_e(addons_base(foco));
+    AjDica d[4] = { { "OK", !live && foco == n ? "Sincronizar addons" : !live && foco == n + 2 ? "Adicionar" : "Mudar" },
+                    { "↑ ↓", "Navegar" }, { "→", "Remover" }, { "Voltar", "Fontes e addons" } };
+    if (!manual) d[2] = d[3];
+    ajSubLista(L, live ? n : n + 3, foco, d, manual ? 4 : 3, NULL, addonsui_ponteiro); }
   snprintf(k, sizeof k, "%s · %s", i18n("Fontes e addons"), i18n("Addons"));
   if (live) ajSubInspetor(AJ_ADDONS, k, n ? addons_nome(foco) : "TV ao vivo", i18n("Os addons selecionados ignoram os filtros de fontes."));
   else if (foco == n + 1) ajSubInspetor(AJ_ADDONS, k, "TV ao vivo", i18n("Os addons selecionados ignoram os filtros de fontes."));
+  else if (foco == n + 2) ajSubInspetor(AJ_ADDONS, k, "Adicionar addon por URL",
+                                        i18n("Cole ou digite o endereço do manifest.json. O addon fica nesta TV e no perfil atual, mesmo quando a conta sincroniza. → num addon adicionado aqui o remove."));
   else if (foco == n) ajSubInspetor(AJ_ADDONS, k, "Sincronizar addons", i18n(ajSyncAddonsApoio()));
   else if (n > 0) {
     const char *base0 = addons_base(foco);

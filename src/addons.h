@@ -304,6 +304,9 @@ int  addons_alternar(int i);          // devolve o estado NOVO
 // 0 = lista cheia, ja instalado ou URL que nao cabe (addonurl.h). #360 mao
 // unica: o acrescimo vale so nesta TV; o proximo pull traz a conta por cima.
 int  addons_adicionar(const char *nome, const char *urlManifest);
+// Fork: os addons adicionados a mao nesta TV (addonsmanual.c). Toda lista que
+// chega (conta, pacote, ou vazia ao sair) ganha esses no fim, sem repetir.
+void addons_definir_extras(int (*f)(AddonRemoto *saida, int max));
 // O addon fornece este recurso? Ate a sonda responder e uma suposicao
 // otimista; addons_sondado() diz qual dos dois casos e.
 int  addons_fornece(int i, int oque);

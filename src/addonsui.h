@@ -22,6 +22,7 @@ int  addonsui_pediu_relogio(void);
 void addonsui_ponteiro(int i, int b);
 int  addonsui_foco(void);
 int  addonsui_ao_vivo(void);
+int  addonsui_digitando(void);   // fork: teclado de "Adicionar addon por URL" aberto
 int  addonsui_addon_ao_vivo(int i);
 
 #endif

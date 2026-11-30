@@ -47,10 +47,14 @@ typedef struct FonteContexto {
   int autoLimitada_; // Keep the login decision until this account/profile changes.
   int ultimaFalha_, ultimoHttp_, ultimoTotal_;
   int retryAfterUltimo_;
+  // SERVIDORES DE RESERVA (fork): outros enderecos (DNS) do MESMO provedor,
+  // com o mesmo usuario e senha. -1 = o principal responde; k = a reserva k.
+  char reservas_[XT_RESERVAS_MAX][256];
+  int nReservas_, ativo_;
   pthread_mutex_t trava_;
 } FonteContexto;
-#define IPTV_CTX_INICIALIZAR(c) do { (c)->perfilLido_ = -1; (c)->formatoOk_ = -1; pthread_mutex_init(&(c)->trava_, NULL); } while (0)
-#define IPTV_CTX_EMERGENCIA { .sid = UINT_MAX, .perfilLido_ = -1, .formatoOk_ = -1, .trava_ = PTHREAD_MUTEX_INITIALIZER }
+#define IPTV_CTX_INICIALIZAR(c) do { (c)->perfilLido_ = -1; (c)->formatoOk_ = -1; (c)->ativo_ = -1; pthread_mutex_init(&(c)->trava_, NULL); } while (0)
+#define IPTV_CTX_EMERGENCIA { .sid = UINT_MAX, .perfilLido_ = -1, .formatoOk_ = -1, .ativo_ = -1, .trava_ = PTHREAD_MUTEX_INITIALIZER }
 // NV_TPK40: rebuild this unit with pthread storage (tools/tpk.sh).
 #include "iptvcontexto.inc"
 #define ultimoHttp (contexto()->ultimoHttp_)
@@ -68,6 +72,13 @@ typedef struct FonteContexto {
 #define conexoesModo (contexto()->conexoesModo_ )
 #define autoLimitada (contexto()->autoLimitada_ )
 #define trava (contexto()->trava_ )
+#define reservas (contexto()->reservas_ )
+#define nReservas (contexto()->nReservas_ )
+#define ativo (contexto()->ativo_ )
+// O servidor que esta respondendo agora (principal ou a reserva que pegou).
+static const char *servidorAtivo(void) {
+  return ativo >= 0 && ativo < nReservas && reservas[ativo][0] ? reservas[ativo] : servidor;
+}
 
 static const char *arquivo(void) {
   FonteFio *f = fonteFio();
@@ -105,6 +116,7 @@ static void carregarTravado(void) {
   if (lido && p == perfilLido && sessao == sessaoLida) return;
   perfilLido = p; sessaoLida = sessao; lido = 1;
   servidor[0] = usuario[0] = senha[0] = 0;
+  nReservas = 0; ativo = -1;
   memset(&conta, 0, sizeof conta); formatoOk = -1; conexoesModo = autoLimitada = 0;
   b = dados_ler(arquivo());
   if (!b) return;
@@ -119,6 +131,8 @@ static void carregarTravado(void) {
     if (!strcmp(linha, "servidor")) snprintf(servidor, sizeof servidor, "%s", sep);
     else if (!strcmp(linha, "usuario")) snprintf(usuario, sizeof usuario, "%s", sep);
     else if (!strcmp(linha, "senha")) snprintf(senha, sizeof senha, "%s", sep);
+    else if (!strcmp(linha, "reserva") && nReservas < XT_RESERVAS_MAX && sep[0])
+      snprintf(reservas[nReservas++], sizeof reservas[0], "%s", sep);
     else if (!strcmp(linha, "conexoesModo")) {
       int m = atoi(sep); conexoesModo = m >= 0 && m <= 2 ? m : 0;
     }
@@ -133,13 +147,68 @@ void xtream_carregar(void) {
 }
 
 static int gravar(void) {
-  char txt[640];
-  snprintf(txt, sizeof txt,
+  char txt[640 + XT_RESERVAS_MAX * 270];
+  size_t u = (size_t)snprintf(txt, sizeof txt,
            "# CREDENCIAL. Usuario e senha do Xtream vao dentro de toda URL de\n"
            "# canal: valem como a assinatura. Nao versionar, nao empacotar, nao\n"
            "# colar em issue nem em log.\n"
            "servidor\t%s\nusuario\t%s\nsenha\t%s\nconexoesModo\t%d\n", servidor, usuario, senha, conexoesModo);
+  for (int k = 0; k < nReservas && u < sizeof txt; k++)
+    u += (size_t)snprintf(txt + u, sizeof txt - u, "reserva\t%s\n", reservas[k]);
   return dados_gravar(arquivo(), txt);
+}
+
+// --- servidores de reserva (fork) ------------------------------------------
+// Texto livre da tela: enderecos separados por virgula, espaco ou linha.
+// Cada um passa pela mesma normalizacao do principal; repetido e o proprio
+// principal ficam de fora. Vazio apaga as reservas.
+int xtream_definir_reservas(const char *lista) {
+  char tmp[XT_RESERVAS_MAX][256];
+  int n = 0, ok;
+  const char *p = lista ? lista : "";
+  while (*p && n < XT_RESERVAS_MAX) {
+    char item[256], norm[256];
+    size_t k = strcspn(p, ", \t\r\n;");
+    if (k && k < sizeof item) {
+      memcpy(item, p, k); item[k] = 0;
+      normalizarServidor(item, norm, sizeof norm);
+      if (norm[0]) {
+        int dup = 0;
+        for (int j = 0; j < n; j++) if (!strcmp(tmp[j], norm)) dup = 1;
+        if (!dup) snprintf(tmp[n++], sizeof tmp[0], "%s", norm);
+      }
+    }
+    p += k; while (*p && strchr(", \t\r\n;", *p)) p++;
+  }
+  pthread_mutex_lock(&trava);
+  carregarTravado();
+  { int w = 0;
+    for (int j = 0; j < n; j++) if (strcmp(tmp[j], servidor)) memcpy(reservas[w++], tmp[j], sizeof tmp[0]);
+    nReservas = w; }
+  ativo = -1;
+  ok = gravar();
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+// As reservas em uma linha ("a.tv:8080, b.tv"), sem esquema, para a tela.
+const char *xtream_reservas_texto(void) {
+  static char t[XT_RESERVAS_MAX * 260];
+  size_t u = 0;
+  t[0] = 0;
+  pthread_mutex_lock(&trava);
+  carregarTravado();
+  for (int k = 0; k < nReservas && u < sizeof t; k++) {
+    const char *r = reservas[k];
+    if (!strncmp(r, "http://", 7)) r += 7;
+    u += (size_t)snprintf(t + u, sizeof t - u, "%s%s", k ? ", " : "", r);
+  }
+  pthread_mutex_unlock(&trava);
+  return t;
+}
+int xtream_reservas_n(void) {
+  int n;
+  pthread_mutex_lock(&trava); carregarTravado(); n = nReservas; pthread_mutex_unlock(&trava);
+  return n;
 }
 
 // Tres setters e nao um: a tela edita um campo por vez, e um setter unico a
@@ -191,6 +260,7 @@ void xtream_esquecer(void) {
   dados_apagar(arquivo());
   conexoesModo = autoLimitada = 0; memset(&conta, 0, sizeof conta); formatoOk = -1;
   servidor[0] = usuario[0] = senha[0] = 0;
+  nReservas = 0; ativo = -1;
   lido = 1; perfilLido = perfis_ativo();
   pthread_mutex_unlock(&trava);
 }
@@ -305,7 +375,7 @@ static pthread_mutex_t travaRede = PTHREAD_MUTEX_INITIALIZER;
 // Retry-After do ultimo pedido ao painel (s; 0 = nao veio). xtepg.c le depois
 // de um 429.
 
-static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao sessao) {
+static char *chamarStEm(const char *srvPedido, const char *acao, int prazo, int *status, NvPerfilSessao sessao) {
   char srv[256], u[300], s[300], url[1100];
   char *r;
   int st = 0;
@@ -313,7 +383,7 @@ static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao s
   pthread_mutex_lock(&trava);
   if (!nv_perfil_sessao_travar(sessao)) { pthread_mutex_unlock(&trava); return NULL; }
   carregarTravado();
-  snprintf(srv, sizeof srv, "%s", servidor);
+  snprintf(srv, sizeof srv, "%s", srvPedido);
   urlenc(usuario, u, sizeof u);
   urlenc(senha, s, sizeof s);
   nv_perfil_sessao_destravar();
@@ -354,6 +424,45 @@ static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao s
   pthread_mutex_unlock(&travaRede);
   if (!nv_perfil_sessao_atual(sessao)) { free(r); return NULL; }
   if (status) *status = st;
+  return r;
+}
+// O PEDIDO COM RESERVAS: tenta o servidor que respondeu por ultimo e depois os
+// outros (principal e reservas). So pula para o proximo quando o servidor nao
+// responde ou responde 5xx — 401/403 e credencial, igual em todo DNS do
+// provedor. O que responder vira o ativo: a lista e o video passam a usa-lo.
+static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao sessao) {
+  char cand[1 + XT_RESERVAS_MAX][256];
+  int idx[1 + XT_RESERVAS_MAX], n = 0, k;
+  char *r = NULL;
+  pthread_mutex_lock(&trava);
+  carregarTravado();
+  if (servidor[0]) {
+    if (ativo >= 0 && ativo < nReservas) { snprintf(cand[n], sizeof cand[0], "%s", reservas[ativo]); idx[n++] = ativo; }
+    snprintf(cand[n], sizeof cand[0], "%s", servidor); idx[n++] = -1;
+    for (k = 0; k < nReservas; k++)
+      if (k != ativo) { snprintf(cand[n], sizeof cand[0], "%s", reservas[k]); idx[n++] = k; }
+  }
+  pthread_mutex_unlock(&trava);
+  if (!n) return chamarStEm("", acao, prazo, status, sessao);
+  for (k = 0; k < n; k++) {
+    int st = 0;
+    free(r);
+    r = chamarStEm(cand[k], acao, prazo, &st, sessao);
+    if (status) *status = st;
+    if (!nv_perfil_sessao_atual(sessao)) break;
+    if (r && st > 0 && st < 500) {
+      pthread_mutex_lock(&trava);
+      if (ativo != idx[k]) {
+        printf("[xtream] %s respondeu (%s)\n", idx[k] < 0 ? "servidor principal" : "servidor de reserva",
+               acao && acao[0] ? acao : "login");
+        fflush(stdout);
+      }
+      ativo = idx[k];
+      pthread_mutex_unlock(&trava);
+      return r;
+    }
+    if (k + 1 < n) { printf("[xtream] sem resposta (HTTP %d), tentando a proxima reserva\n", st); fflush(stdout); }
+  }
   return r;
 }
 #define retryCanal (fonteFio()->retry)
@@ -796,9 +905,28 @@ static int urlFormato(const char *id, const char *ext, char *url, unsigned n) {
   if (!servidor[0] || !usuario[0] || !senha[0]) { pthread_mutex_unlock(&trava); return 0; }
   urlenc(usuario, u, sizeof u);
   urlenc(senha, s, sizeof s);
-  snprintf(url, n, "%s/live/%s/%s/%s.%s", servidor, u, s, id + 7, ext);
+  snprintf(url, n, "%s/live/%s/%s/%s.%s", servidorAtivo(), u, s, id + 7, ext);
   pthread_mutex_unlock(&trava);
   return 1;
+}
+// A URL do canal em cada OUTRO servidor (principal ou reserva que nao e o
+// ativo), na ordem do cadastro: o player tenta quando o ativo para de tocar.
+static int urlsReserva(const char *id, const char *ext, char out[][NV_XT_URL_MAX], int max) {
+  char u[300], s[300];
+  int n = 0;
+  if (!xtream_e_id(id) || !ext || !ext[0]) return 0;
+  pthread_mutex_lock(&trava);
+  carregarTravado();
+  if (servidor[0] && usuario[0] && senha[0]) {
+    urlenc(usuario, u, sizeof u);
+    urlenc(senha, s, sizeof s);
+    for (int k = -1; k < nReservas && n < max; k++) {
+      if (k == ativo) continue;
+      snprintf(out[n++], NV_XT_URL_MAX, "%s/live/%s/%s/%s.%s", k < 0 ? servidor : reservas[k], u, s, id + 7, ext);
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return n;
 }
 
 // --- grade curta por canal (#158) -------------------------------------------
@@ -936,6 +1064,19 @@ int xtream_fonte_total(unsigned id) {
 int xtream_url_formato(const char *id, const char *ext, char *url, unsigned n) {
   unsigned f; char original[80]; if (!iptvid_ler("xtream:", id, &f, original, sizeof original)) return 0;
   unsigned a = usarFonte(f); int r = urlFormato(original, ext, url, n); usarFonte(a); return r;
+}
+int xtream_fonte_definir_reservas(unsigned id, const char *lista) {
+  unsigned a = usarFonte(id); int r = xtream_definir_reservas(lista); usarFonte(a); return r;
+}
+const char *xtream_fonte_reservas_texto(unsigned id) {
+  unsigned a = usarFonte(id); const char *r = xtream_reservas_texto(); usarFonte(a); return r;
+}
+int xtream_fonte_reservas_n(unsigned id) {
+  unsigned a = usarFonte(id); int r = xtream_reservas_n(); usarFonte(a); return r;
+}
+int xtream_urls_reserva(const char *id, const char *ext, char out[][NV_XT_URL_MAX], int max) {
+  unsigned f; char original[80]; if (!iptvid_ler("xtream:", id, &f, original, sizeof original)) return 0;
+  unsigned a = usarFonte(f); int r = urlsReserva(original, ext, out, max); usarFonte(a); return r;
 }
 int xtream_epg_curto(const char *id, XtreamProg *out, int max, int *status) {
   unsigned f; char original[80]; if (status) *status = 0;

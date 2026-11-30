@@ -53,7 +53,9 @@ int main(void) {
     OK(!strcmp(a, "xt"), "xtream = xt"); }
 
   // --- teto
-  OK(ltv_teto_canais(0, 2200) == 30000 && ltv_teto_canais(3, 0) == 30000, "webOS/Android 30 mil");
+  OK(ltv_teto_canais(0, 2200) == 30000, "webOS 30 mil");
+  OK(ltv_teto_canais(3, 0) == 80000 && ltv_teto_canais(3, 2048) == 80000, "Android 80 mil (fork)");
+  OK(ltv_teto_canais(3, 1000) == 20000, "Android de 1 GB: 20 mil (fork)");
   OK(ltv_teto_canais(2, 2500) == 20000, ".tpk 20 mil");
   OK(ltv_teto_canais(1, 0) == 8000, ".wgt 8 mil");
   OK(ltv_teto_canais(0, 1000) == 5000, "TV de 1 GB: 5 mil");

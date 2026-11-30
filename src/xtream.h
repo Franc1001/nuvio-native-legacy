@@ -45,6 +45,21 @@ const char *xtream_servidor_curto(void);
 const char *xtream_usuario(void);
 const char *xtream_senha_mascarada(void);
 
+// SERVIDORES DE RESERVA (fork): outros enderecos do mesmo provedor, com o
+// mesmo usuario e senha. A lista e o video usam o que responder; o player
+// tenta os outros quando o canal para. Texto: separados por virgula/espaco.
+#define XT_RESERVAS_MAX 4
+#define NV_XT_URL_MAX 1100
+int xtream_definir_reservas(const char *lista);
+const char *xtream_reservas_texto(void);
+int xtream_reservas_n(void);
+// As mesmas tres, na conta `id` (a fonte do guia; ver iptvfontes.h).
+int xtream_fonte_definir_reservas(unsigned id, const char *lista);
+const char *xtream_fonte_reservas_texto(unsigned id);
+int xtream_fonte_reservas_n(unsigned id);
+// O canal `id` nos outros servidores (principal/reservas fora o ativo).
+int xtream_urls_reserva(const char *id, const char *ext, char out[][NV_XT_URL_MAX], int max);
+
 // Per-account connection policy: 0 Auto, 1 On, 2 Off. Unknown limits stay Off.
 int xtream_conexoes_modo(void);
 void xtream_definir_conexoes_modo(int modo);

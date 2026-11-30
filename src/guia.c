@@ -378,7 +378,11 @@ static int fInventarioInicio, sInventarioInicio, sInventarioVistos, sInventarioM
 static FILE *sCache[G_MAX_LTV];
 static int sCacheN[G_MAX_LTV], sCacheErro[G_MAX_LTV], sCacheCortada[G_MAX_LTV];
 #define G_MAX_PENDENTES 1200  // One load's suggestion budget.
+#ifdef NV_ANDROID
+#define G_CANDIDATOS_MAX 80000 // Bounded input; visible caps apply only in selecionarSecoes().
+#else
 #define G_CANDIDATOS_MAX 30000 // Bounded input; visible caps apply only in selecionarSecoes().
+#endif
 static int sPendentes;
 static size_t sTextoSubstituido;
 
@@ -411,6 +415,7 @@ static GuiaFiltro fltLive, sFltLive;
 static GuiaFiltroDup sDup;
 static int fltPerfil = -1;
 static int sFiltrados;
+static void sCotaZerar(void);
 // Outras resolucoes do mesmo canal que o modo "Preferir 4K" escondeu: viram
 // fontes de reserva em guia_variantes. So Xtream (ids de resolucao proprios).
 typedef struct { const char *dono, *id, *nome; } GAlt;
@@ -454,6 +459,7 @@ static void stagingZerar(void) {
   free(sCats); sCats = NULL; sNCats = sCapCats = 0;
   memset(sLtvF, 0, sizeof sLtvF); sNLtvF = 0;
   sPendentes = 0; sTextoSubstituido = 0;
+  sCotaZerar();
 }
 
 static int sFonteChave(const char *ch, int tipo, const char *nome, const char *base) {
@@ -498,12 +504,17 @@ static int sGrupoInfo(int f, const char *nome, int somar) {
 
 // Grupo retido (linha do guia) da fonte `f`. A ultima consulta fica lembrada:
 // canais do mesmo grupo vem em sequencia em toda lista medida.
-static int sCatDe(int f, const char *nome) {
-  static int ult = -1;
+static int sCatUlt = -1;
+static int sCatAchar(int f, const char *nome) {
   int i;
-  if (ult >= 0 && ult < sNCats && sCats[ult].fonte == f && !strcmp(sCats[ult].nome, nome)) return ult;
+  if (sCatUlt >= 0 && sCatUlt < sNCats && sCats[sCatUlt].fonte == f && !strcmp(sCats[sCatUlt].nome, nome)) return sCatUlt;
   for (i = sNCats - 1; i >= 0; i--)
-    if (sCats[i].fonte == f && !strcmp(sCats[i].nome, nome)) return ult = i;
+    if (sCats[i].fonte == f && !strcmp(sCats[i].nome, nome)) return sCatUlt = i;
+  return -1;
+}
+static int sCatDe(int f, const char *nome) {
+  int i;
+  if ((i = sCatAchar(f, nome)) >= 0) return i;
   if (sNCats >= sCapCats) {
     int cap = sCapCats ? sCapCats * 2 : 128;
     GCat *no = realloc(sCats, sizeof *no * (size_t)cap);
@@ -514,7 +525,7 @@ static int sCatDe(int f, const char *nome) {
   sCats[i].nome = ltv_dup(&sArena, nome);
   sCats[i].fonte = (short)f;
   sCats[i].ordem = sLtvF[f].nGrupos++;
-  return ult = i;
+  return sCatUlt = i;
 }
 
 static int sCanalPorId(int f, const char *id) {
@@ -643,11 +654,7 @@ static int sCanalAdd(int f, const GCru *c) {
   }
   // Stable rows cannot free slots later. Keep scanning for inventory and filters.
   if (quem != GF_TROCA && sFltLive.modo != GF_PREFERIR_4K && !ajustes_livetv_sugerir()) {
-    int nc = 0, found = 0;
-    for (int i = 0; i < sNCats; i++) {
-      nc++;
-      if (sCats[i].fonte == f && !strcmp(sCats[i].nome, grupo)) found = 1;
-    }
+    int nc = sNCats, found = sCatAchar(f, grupo) >= 0;
     if (sNCanais >= sTeto ||
         (!found && nc >= GUIACORTE_MAX_CAT)) {
       sLtvF[f].cortada = 1; return 0;
@@ -661,6 +668,7 @@ static int sCanalAdd(int f, const GCru *c) {
     if (!no) return 0;
     sCanais = no; sCapCanais = cap;
   }
+  if (quem == GF_TROCA) sCotaZerar();
   g = &sCanais[quem == GF_TROCA ? velho : sNCanais];
   const char *antigo = quem == GF_TROCA ? g->id : NULL;
   if (antigo) {
@@ -1562,23 +1570,40 @@ static int lerPagina(const GFonte *f, int fl, int skip, int *novos) {
 
 // With no filter rules, later pages cannot change a full final visible list.
 // Count eligible rows without applying caps or discarding staging candidates.
+// INCREMENTAL (fork): era O(canais x categorias) e chamada a cada canal da
+// carga, O(n^2) no todo: 36 mil canais levavam 22 s so aqui (medido em
+// tests/guia_35k.c). Agora cada canal do staging e visto uma vez; a conta
+// recomeca quando o staging e reordenado ou um canal e trocado no lugar.
+static int sCotaVistos, sCotaN, sCotaNC, sCotaSug, sCotaCapCat;
+static unsigned char *sCotaCat;   // por indice de sCats: 0 nao visto, 1 entrou, 2 fora
+static void sCotaZerar(void) {
+  sCotaVistos = sCotaN = sCotaNC = sCotaSug = 0;
+  if (sCotaCat && sCotaCapCat) memset(sCotaCat, 0, (size_t)sCotaCapCat);
+}
 static int sCotaCompleta(void) {
-  int nc = 0, n = 0, visiveis[GUIACORTE_MAX_CAT];
   if (sInventarioCat[0]) return sInventarioMais;
   if (sFltLive.modo != GF_TODAS || sFltLive.nCat || sFltLive.nCan || sPendentes || sCategoriasTemOcultas()) return 0;
-  for (int i = 0; i < sNCanais; i++) {
-    const GCanal *g = &sCanais[i];
-    int j;
-    // Suggestions can still move a channel into or out of an admitted row.
-    if (g->sug && ajustes_livetv_sugerir()) return 0;
-    for (j = 0; j < nc && visiveis[j] != g->cat; j++) {}
-    if (j == nc) {
-      if (nc == GUIACORTE_MAX_CAT) continue;
-      visiveis[nc++] = g->cat;
-    }
-    if (++n >= sTeto) return 1;
+  if (sNCats > sCotaCapCat) {
+    int cap = sNCats + 256;
+    unsigned char *no = realloc(sCotaCat, (size_t)cap);
+    if (!no) return 0;
+    memset(no + sCotaCapCat, 0, (size_t)(cap - sCotaCapCat));
+    sCotaCat = no; sCotaCapCat = cap;
   }
-  return 0;
+  if (sCotaVistos > sNCanais) sCotaZerar();
+  for (; sCotaVistos < sNCanais; sCotaVistos++) {
+    const GCanal *g = &sCanais[sCotaVistos];
+    if (g->sug) sCotaSug = 1;
+    if (g->cat < 0 || g->cat >= sCotaCapCat) continue;
+    if (!sCotaCat[g->cat]) {
+      if (sCotaNC >= GUIACORTE_MAX_CAT) { sCotaCat[g->cat] = 2; continue; }
+      sCotaCat[g->cat] = 1; sCotaNC++;
+    }
+    if (sCotaCat[g->cat] == 1) sCotaN++;
+  }
+  // Suggestions can still move a channel into or out of an admitted row.
+  if (sCotaSug && ajustes_livetv_sugerir()) return 0;
+  return sCotaN >= sTeto;
 }
 static int carregarCatalogo(const GFonte *f, int fl) {
   int ok = 0;
@@ -2105,7 +2130,7 @@ static unsigned long assinaturaDe(const GCanal *c, int n, const GCat *cs, const 
 }
 
 // --- o fio de carga ----------------------------------------------------------------
-static int tetoCarga = 30000;
+static int tetoCarga = 30000;   // ate guia_carregar medir a TV (ltv_teto_canais)
 static char sNomeAddon[64];
 static const char *nomeDoAddon(const char *base) {
   int i;
@@ -2398,7 +2423,8 @@ static void empacotar(void) {
 
 // Resolve final sections before spending either visible-list quota.
 static void selecionarSecoes(void) {
-  int w = 0, nc = 0, visiveis[GUIACORTE_MAX_CAT];
+  int w = 0, nc = 0;
+  unsigned char *visto = calloc((size_t)(sNCats > 0 ? sNCats : 1), 1);  // 1 = categoria admitida
   for (int f = 0; f < sNLtvF; f++) {
     const char *sel[256];
     int ns = sGruposEscolhidos(f, sel, 256);
@@ -2417,16 +2443,18 @@ static void selecionarSecoes(void) {
   guiafiltro_dup_zerar(&sDup);
   sNCanais = w; w = 0;
   // One admission pass over final winners: category cap, then channel cap.
-  for (int i = 0, j; i < sNCanais; i++) {
+  for (int i = 0; i < sNCanais; i++) {
     GCanal *g = &sCanais[i];
-    for (j = 0; j < nc && visiveis[j] != g->cat; j++) {}
-    if ((j == nc && nc >= GUIACORTE_MAX_CAT) || w >= sTeto) {
+    int novo = !visto || g->cat < 0 || g->cat >= sNCats || !visto[g->cat];
+    if ((novo && nc >= GUIACORTE_MAX_CAT) || w >= sTeto) {
       sLtvF[g->fonte].cortada = 1; continue;
     }
-    if (j == nc) visiveis[nc++] = g->cat;
+    if (novo) { nc++; if (visto && g->cat >= 0 && g->cat < sNCats) visto[g->cat] = 1; }
     sCanais[w++] = *g;
   }
+  free(visto);
   sNCanais = w;
+  sCotaZerar();
 }
 
 // Copy only admitted channels, their fallbacks and source/group controls.
@@ -3357,6 +3385,7 @@ static void pedirCanal(GCanal *c);
 static void buscaAbrir(void);
 static int buscaEvento(const SDL_Event *e);
 static void buscaAtualizar(float dt, Uint32 agora);
+static void resAtualizar(float dt, Uint32 agora);
 static void buscaFechar(void);
 
 // O instante que o foco aponta, na grade cheia ou na faixa do mini guia.
@@ -4187,7 +4216,12 @@ static void fontesEscolher(int i) {
   printf("[ltv] filtro: %s\n", i == 0 ? "favoritos" : i == 1 ? "todas" : ltvF[i - 2].chave);
   fflush(stdout);
 }
-enum { FOP_AZ, FOP_GRUPOS, FOP_FUSO, FOP_RECARREGAR, FOP_LIMPAR, FOP_N };
+enum { FOP_AZ, FOP_GRUPOS, FOP_FUSO, FOP_RESERVAS, FOP_RECARREGAR, FOP_LIMPAR, FOP_N };
+// SERVIDORES DE RESERVA da conta Xtream da fonte (fork): o teclado abre aqui
+// mesmo, por cima do guia; resFonte e a fonte (indice em ltvF) editada.
+static int resEstado, resFonte = -1;
+static unsigned resConta;
+static void resAbrir(int f);
 static void gpAbrir(int f);
 static void fopCanalAbrir(GCanal *c) { fopAberto = 1; fopModo = FOP_CANAL; fopFoco = 0; fopCanal = c; }
 static int fopItens(void) { return fopModo == FOP_CANAL ? 2 : fopModo == FOP_GRADE ? 2 + sugN : FOP_N; }
@@ -4216,6 +4250,7 @@ static void fopMudar(int dir) {
   if (f < 0 || f >= nLtvF || !(p = ltv_pref(ltvF[f].chave, 1))) return;
   if (fopFoco == FOP_AZ) { p->az = !p->az; ltv_pref_gravar(); empacotar(); focoValido(); }
   else if (fopFoco == FOP_GRUPOS) { if (dir == 0) gpAbrir(f); }
+  else if (fopFoco == FOP_RESERVAS) { if (dir == 0) { fopAberto = 0; resAbrir(f); } }
   else if (fopFoco == FOP_FUSO) {
     p->fusoMin += dir * 30;
     if (p->fusoMin < -720) p->fusoMin = -720;
@@ -5119,6 +5154,7 @@ void guia_atualizar(float dt, Uint32 agora) {
   }
   if (!guia_visivel()) { buscaFechar(); return; }
   buscaAtualizar(dt, agora);
+  resAtualizar(dt, agora);
 
   for (int i = 0; i < G_TOPO_N; i++)
     animTopo[i] = anim_mola(animTopo[i], focoTopo && topoCol == i ? 1.0f : 0.0f,
@@ -6206,6 +6242,10 @@ static void desenharFontes(float a) {
                                   (p ? p->fusoMin : 0) / 60.0);
       snprintf(it[FOP_FUSO] + u, sizeof it[0] - u, "  \xe2\x97\x82\xe2\x96\xb8"); }
     snprintf(it[FOP_GRUPOS], sizeof it[0], "%s", i18n("Escolher grupos"));
+    { unsigned cid = 0;
+      if (F->tipo == LTV_XTREAM && fonteConta(F, &cid))
+        snprintf(it[FOP_RESERVAS], sizeof it[0], i18n("Servidores de reserva: %d"), xtream_fonte_reservas_n(cid));
+      else snprintf(it[FOP_RESERVAS], sizeof it[0], "%s", i18n("Servidores de reserva: só Xtream")); }
     snprintf(it[FOP_RECARREGAR], sizeof it[0], "%s", i18n("Recarregar"));
     snprintf(it[FOP_LIMPAR], sizeof it[0], "%s", i18n("Limpar lista de canais"));
     if (c.x + c.w > xm) c.x = xm - c.w;
@@ -6356,7 +6396,7 @@ static void desenharGrupos(float a) {
 // caminho de sempre. Gaveta, busca e painel sao camadas (so elas valem
 // enquanto abertas), e so com a animacao assentada.
 static int buscaEstado;   // declarada de novo com a busca, mais abaixo
-static int guiaCamadaAberta(void) { return catAberto || buscaEstado || painel || limparConfirm || opcoesAberto || verAberto; }
+static int guiaCamadaAberta(void) { return catAberto || buscaEstado || resEstado || painel || limparConfirm || opcoesAberto || verAberto; }
 #ifdef NV_TOUCH_UI
 static int guiaVazioTelefone(void) {
   return telefoneui_ativo() && aberta && !overlay && !nCanais &&
@@ -7555,9 +7595,35 @@ static void buscaAgir(void) {
   }
 }
 
+static void resAbrir(int f) {
+  unsigned cid = 0;
+  if (f < 0 || f >= nLtvF || ltvF[f].tipo != LTV_XTREAM || !fonteConta(&ltvF[f], &cid)) return;
+  resFonte = f; resConta = cid; resEstado = 1;
+  teclado_abrir_com("Servidores de reserva",
+                    "Outros endereços do mesmo provedor, separados por vírgula. Ex.: srv2.tv:8080, srv3.tv",
+                    TECLADO_MAX, "abcdefghijklmnopqrstuvwxyz0123456789.:/-_, ",
+                    xtream_fonte_reservas_texto(cid));
+  teclado_permitir_vazio(1);
+}
+static void resAtualizar(float dt, Uint32 agora) {
+  int r;
+  if (resEstado != 1) return;
+  teclado_atualizar(dt, agora);
+  r = teclado_resultado();
+  if (r == TECLADO_PRONTO) {
+    resEstado = 0;
+    if (xtream_fonte_definir_reservas(resConta, teclado_texto())) {
+      char msg[120];
+      snprintf(msg, sizeof msg, i18n("Servidores de reserva: %d"), xtream_fonte_reservas_n(resConta));
+      glem_aviso_curto(msg);
+    }
+  } else if (r == TECLADO_CANCELOU) resEstado = 0;
+}
+
 // 1 = a tecla era da busca.
 static int buscaEvento(const SDL_Event *e) {
   SDL_Keycode k;
+  if (resEstado == 1) { teclado_evento(e); return 1; }
   if (buscaEstado == 1) { teclado_evento(e); return 1; }
   if (buscaEstado != 2) return 0;
   if (e->type != SDL_KEYDOWN) return 1;
@@ -7606,7 +7672,7 @@ static void buscaDesenhar(Uint32 agora) {
   time_t agoraT = time(NULL);
   char b[200];
   (void)tf;
-  if (buscaEstado == 1) { teclado_desenhar(agora); return; }
+  if (buscaEstado == 1 || resEstado == 1) { teclado_desenhar(agora); return; }
   if (buscaEstado == 2) {
     // Mesmo no primeiro quadro (alpha zero), nao deixar um toque chegar ao
     // guia nem virar OK na lista vazia enquanto os alvos ainda aparecem.
@@ -8248,7 +8314,7 @@ void guia_abrir_sessao(void) {
   nLtvF = nVis = nZapL = 0; filtro = G_FILTRO_TODAS; filtroChave[0] = 0;
   focoFontes = fontesCol = fopAberto = gpAberto = limparConfirm = 0; perfilPrefs = -999;
   opcoesAberto = opcoesFoco = 0;
-  verAberto = verN = 0; fundirLigado = -1; fusAtivo = 0; pedIr = 0;
+  verAberto = verN = 0; fundirLigado = -1; fusAtivo = 0; pedIr = 0; resEstado = 0; resFonte = -1;
   catAberto = catFoco = dirSeg = okLongo = 0;
   catUlt = dirTick = ultNavCat = okDesde = 0;
   catAnim = catRol = catVelRol = 0.0f;

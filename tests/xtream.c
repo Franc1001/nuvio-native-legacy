@@ -33,6 +33,7 @@ static const char *respStreams =
 static const char *respAuth0 = "{\"user_info\":{\"auth\":0,\"status\":\"Disabled\"}}";
 static int recusar, mudo, statusHttp = 200, pagina, semFormatos, soTs;
 static char ultimaUrl[1200];      // a url DO PAINEL (desfeito o proxy)
+static char hostMorto[64];        // fork: servidor que nao responde (reservas)
 static char ultimaPedida[4000];   // o endereco que a rede recebeu de fato
 static char ultimoCorpo[1200];    // o corpo do POST ao proxy (Tizen)
 static int ultimoPost;
@@ -46,6 +47,7 @@ char *rede_baixar_st(const char *url, int segundos, const char *const *cab, int 
   ultimoPost = 0;
   snprintf(ultimaPedida, sizeof ultimaPedida, "%s", url);
   snprintf(ultimaUrl, sizeof ultimaUrl, "%s", url);
+  if (hostMorto[0] && strstr(url, hostMorto)) { if (status) *status = 0; return NULL; }
   if (status) *status = mudo ? 0 : statusHttp;
   return responder(url);
 }
@@ -61,6 +63,7 @@ char *rede_postar_st(const char *url, int segundos, const char *const *cab,
   snprintf(ultimaPedida, sizeof ultimaPedida, "%s", url);
   snprintf(ultimoCorpo, sizeof ultimoCorpo, "%s", corpo);
   snprintf(ultimaUrl, sizeof ultimaUrl, "%s", corpo);
+  if (hostMorto[0] && strstr(corpo, hostMorto)) { if (status) *status = 504; return strdup("{\"erro\":\"sem resposta\"}"); }
   if (status) *status = mudo ? 504 : statusHttp;
   if (mudo) return strdup("{\"erro\":\"painel nao respondeu no prazo\"}");
   return responder(corpo);
@@ -373,6 +376,38 @@ int main(void) {
   xtream_definir_servidor("srv.tv:8000/xyz");
   assert(strstr(disco, "servidor\thttp://srv.tv:8000\n"));
   puts("ok  servidor com caminho colado normaliza para a raiz");
+  // fork: servidores de reserva. O principal cai (sem resposta); a lista vem
+  // da reserva, que vira a ativa, e o video passa a usar ela. As outras
+  // (principal incluido) viram as URLs de reserva do player.
+  xtream_definir_servidor("http://meu.servidor.tv:8080");
+  xtream_definir_usuario("u"); xtream_definir_senha("p");
+  assert(xtream_definir_reservas("srv2.tv:8080, srv3.tv ;srv2.tv:8080 meu.servidor.tv:8080"));
+  assert(xtream_reservas_n() == 2);
+  assert(strstr(disco, "reserva\thttp://srv2.tv:8080\n") && strstr(disco, "reserva\thttp://srv3.tv\n"));
+  assert(!strcmp(xtream_reservas_texto(), "srv2.tv:8080, srv3.tv"));
+  assert(xtream_url("xtream:9", url, sizeof url) && !strcmp(url, "http://meu.servidor.tv:8080/live/u/p/9.m3u8"));
+  snprintf(hostMorto, sizeof hostMorto, "meu.servidor.tv");
+  assert(xtream_canais(c, 16) == 3);
+  assert(!strncmp(ultimaUrl, "http://srv2.tv:8080/player_api.php", 34));
+  assert(xtream_url("xtream:9", url, sizeof url) && !strcmp(url, "http://srv2.tv:8080/live/u/p/9.m3u8"));
+  { char rs[XT_RESERVAS_MAX][NV_XT_URL_MAX];
+    int nr = xtream_urls_reserva("xtream:9", "ts", rs, XT_RESERVAS_MAX);
+    assert(nr == 2);
+    assert(!strcmp(rs[0], "http://meu.servidor.tv:8080/live/u/p/9.ts"));
+    assert(!strcmp(rs[1], "http://srv3.tv/live/u/p/9.ts")); }
+  puts("ok  reservas: principal caiu, lista e video pela reserva");
+  // A reserva cai tambem: tenta a ativa, depois o principal (que voltou).
+  snprintf(hostMorto, sizeof hostMorto, "srv2.tv");
+  assert(xtream_canais(c, 16) == 3);
+  assert(!strncmp(ultimaUrl, "http://meu.servidor.tv:8080/", 28));
+  assert(xtream_url("xtream:9", url, sizeof url) && !strcmp(url, "http://meu.servidor.tv:8080/live/u/p/9.m3u8"));
+  // 401 e credencial: nao troca de servidor.
+  hostMorto[0] = 0; statusHttp = 401;
+  xtream_canais(c, 16);
+  assert(!strncmp(ultimaUrl, "http://meu.servidor.tv:8080/", 28));
+  statusHttp = 200;
+  assert(xtream_definir_reservas("") && xtream_reservas_n() == 0 && !strstr(disco, "reserva\t"));
+  puts("ok  reservas: volta ao principal; 401 nao troca; vazio apaga");
   puts("xtream: tudo ok");
   return 0;
 }

@@ -17,7 +17,9 @@
 // cache em disco do guia tem o mesmo tamanho (~7 MB no teto).
 #ifdef NV_ANDROID
 #define GUIACORTE_MAX_CANAL 3000
-#define GUIACORTE_MAX_CAT    128
+// Fork: listas IPTV grandes (30 mil+ canais em 600+ grupos) entram inteiras
+// no Android; o guia guarda ~200 B por canal desde a arena (ltv.h).
+#define GUIACORTE_MAX_CAT   4096
 #else
 #define GUIACORTE_MAX_CANAL  900
 #define GUIACORTE_MAX_CAT     48

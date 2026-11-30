@@ -32,21 +32,21 @@ static void seed(int total,int ng) {
   GCru c={.id=id,.nome=nome,.grupo=grupo,.logo="",.desc="",.epgId="",.tvgNome="",.url="",.ua="",.ref="",.tipo="channel"};
   sGrupoInfo(f,grupo,1);sCanalAdd(f,&c);
  }
- assert(sNCanais<=GUIACORTE_MAX_CANAL);adotarStaging();
- int expected=(total/ng)*GUIACORTE_MAX_CAT;
- if(expected>GUIACORTE_MAX_CANAL)expected=GUIACORTE_MAX_CANAL;
- assert(nCanais==expected && nCats==GUIACORTE_MAX_CAT && nLinhas()==nCats);
+ int cats=ng<GUIACORTE_MAX_CAT?ng:GUIACORTE_MAX_CAT;
+ int expected=(total/ng)*cats;
+ adotarStaging();
+ assert(nCanais==expected && nCats==cats && nLinhas()==nCats);
  assert(ltvF[0].ngi==ng && nInventario<=G_INVENTARIO_MAX);
 }
 int main(int argc,char **argv) {
- assert(argc==2);pasta=argv[1];seed(12000,600);
+ assert(argc==2);pasta=argv[1];int ng0=600;seed(12000,ng0);
  for(int c=0;c<nCats;c++)for(int k=0;k<catN[c];k++) {
   char id[80];snprintf(id,sizeof id,"channel:%d",c+k*600);assert(!strcmp(canais[catIni[c]+k].id,id));
  }
  int retained=nCanais;
  assert(sizeof(GCanal)<240);cacheGravar();stagingZerar();sTeto=30000;
  char key[24];ltv_chave_fonte(LTV_ADDON,"https://addon.invalid",key,sizeof key);
- assert(cacheFonteLer(key)==retained);adotarStaging();assert(nCanais==retained && nCats==GUIACORTE_MAX_CAT);
+ assert(cacheFonteLer(key)==retained);adotarStaging();assert(nCanais==retained && nCats==(ng0<GUIACORTE_MAX_CAT?ng0:GUIACORTE_MAX_CAT));
  seed(30000,3000);assert(guia_categorias(NULL,0)==3000);
  // Full-capacity overrides must save in bounded work, including unchanged saves.
  GuiaCategoria *draft=calloc(G_MAX_OCULTAS,sizeof *draft);assert(draft);

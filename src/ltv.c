@@ -57,9 +57,12 @@ const char *ltv_tipo_nome(int tipo) {
 
 // Os numeros do plano (4.2), conta e nao medicao em TV: ~250 B por canal na
 // arena + o GCanal; 30 mil canais ~ 9 MB. O .wgt vive no heap WASM.
+// Fork: Android/Google TV guarda ate 80 mil canais (~200 B cada na arena,
+// ~16 MB); em aparelho de menos de 1,2 GB, 20 mil. As outras plataformas
+// ficam como estavam.
 int ltv_teto_canais(int plat, long memMB) {
-  int t = plat == 1 ? 8000 : plat == 2 ? 20000 : 30000;
-  if (memMB > 0 && memMB < 1200 && t > 5000) t = 5000;
+  int t = plat == 1 ? 8000 : plat == 2 ? 20000 : plat == 3 ? 80000 : 30000;
+  if (memMB > 0 && memMB < 1200 && t > 5000) t = plat == 3 ? 20000 : 5000;
   return t;
 }
 

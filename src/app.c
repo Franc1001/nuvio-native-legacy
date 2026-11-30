@@ -1495,7 +1495,27 @@ static int montarCanalStalker(const char *id, const char *url) {
 #define CANAL_RESERVAS_MAX 4
 static int anexarReservas(Stream *s, int n, int max) {
   GuiaVariante r[CANAL_RESERVAS_MAX];
-  int nr = guia_reservas(player_id_canal(), r, CANAL_RESERVAS_MAX), k;
+  int nr, k;
+  // 1) O MESMO canal nos SERVIDORES DE RESERVA da conta Xtream (outro DNS do
+  //    provedor, mesmo login): o caso mais comum de "o canal caiu".
+  if (xtream_e_id(player_id_canal())) {
+    static char urls[XT_RESERVAS_MAX][NV_XT_URL_MAX];
+    const char *ext[2];
+    int nf = xtream_formatos_canal(player_id_canal(), ext);
+    int nu = nf > 0 ? xtream_urls_reserva(player_id_canal(), ext[0], urls, XT_RESERVAS_MAX) : 0;
+    for (k = 0; k < nu && n < max; k++) {
+      Stream *d = &s[n];
+      memset(d, 0, sizeof *d);
+      snprintf(d->url, sizeof d->url, "%s", urls[k]);
+      snprintf(d->rotulo, sizeof d->rotulo, "Servidor de reserva %d (Xtream %s)", k + 1, !strcmp(ext[0], "ts") ? "TS" : "HLS");
+      snprintf(d->provedor, sizeof d->provedor, "%s", "xtream");
+      d->fileIdx = -1;
+      n++;
+    }
+    if (nu > 0) { printf("[livetv] %d servidor(es) de reserva da conta\n", nu); fflush(stdout); }
+  }
+  // 2) O mesmo canal em OUTRAS contas/listas.
+  nr = guia_reservas(player_id_canal(), r, CANAL_RESERVAS_MAX);
   for (k = 0; k < nr && n < max; k++) {
     Stream *d = &s[n];
     memset(d, 0, sizeof *d);
@@ -1523,7 +1543,7 @@ static int anexarReservas(Stream *s, int n, int max) {
   return n;
 }
 static int resolverCanalXtream(void) {
-  static Stream s[3 * XT_VARIANTES_MAX + CANAL_RESERVAS_MAX];
+  static Stream s[3 * XT_VARIANTES_MAX + CANAL_RESERVAS_MAX + XT_RESERVAS_MAX];
   GuiaVariante v[XT_VARIANTES_MAX], ord[XT_VARIANTES_MAX];
   const char *ext[2];
   int k = xtream_formatos_canal(player_id_canal(), ext), i, j, n = 0, nv, no = 0;

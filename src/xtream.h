@@ -53,6 +53,10 @@ const char *xtream_senha_mascarada(void);
 int xtream_definir_reservas(const char *lista);
 const char *xtream_reservas_texto(void);
 int xtream_reservas_n(void);
+// Uma reserva por vez (Ajustes: uma linha por servidor). `k` de 0 a
+// XT_RESERVAS_MAX-1; texto vazio remove a do lugar `k`.
+const char *xtream_reserva(int k);
+int xtream_definir_reserva(int k, const char *txt);
 // As mesmas tres, na conta `id` (a fonte do guia; ver iptvfontes.h).
 int xtream_fonte_definir_reservas(unsigned id, const char *lista);
 const char *xtream_fonte_reservas_texto(unsigned id);

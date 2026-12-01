@@ -259,6 +259,36 @@ static void semearGuia(void) {
     canais[2].id = idAntes; canais[2].url = urlAntes; canais[2].ua = uaAntes; canais[2].ref = refAntes; }
 }
 
+
+#ifdef NV_TOUCH_UI
+// TOQUE NO TABLET (dono, 01/12: "press on the channel it doesnt open"): o
+// quadro real registra os alvos; o dedo passa por ponteiro_evento como no app.
+static void toqueQuadros(SDL_Window *w, int n) {
+  for (int q = 0; q < n; q++) {
+    Uint32 t = SDL_GetTicks();
+    SDL_PumpEvents(); ponteiro_quadro(t);
+    txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro();
+    glClear(GL_COLOR_BUFFER_BIT);
+    guia_desenhar(t); ponteiro_desenhar();
+    SDL_GL_SwapWindow(w);
+  }
+}
+static int toqueAchar(PonteiroFn focar, PonteiroFn ativar, int a, int b, float *x, float *y) {
+  const PonteiroAlvo *v; int n = ponteiro_teste_lista(&v);
+  for (int i = n - 1; i >= 0; i--)
+    if (v[i].focar == focar && v[i].ativar == ativar && v[i].a == a && v[i].b == b) {
+      *x = v[i].x + v[i].w * 0.5f; *y = v[i].y + v[i].h * 0.5f; return 1;
+    }
+  return 0;
+}
+static void toqueDedo(Uint32 tipo, float x, float y) {
+  SDL_Event e; SDL_zero(e);
+  e.type = tipo; e.tfinger.touchId = 3; e.tfinger.fingerId = 1;
+  e.tfinger.x = x / NV_TELA_W; e.tfinger.y = y / NV_TELA_H;
+  ponteiro_evento(&e, guia_evento);
+}
+static void toqueTocar(float x, float y) { toqueDedo(SDL_FINGERDOWN, x, y); toqueDedo(SDL_FINGERUP, x, y); }
+#endif
 int main(int argc, char **argv) {
   const char *saida = argc > 1 ? argv[1] : nvt("/nuvio-guia");
   char nome[600];
@@ -432,6 +462,56 @@ int main(int argc, char **argv) {
       assert(fusCnt[fusCab[i]] == 2);
       assert(guia_reservas(canais[i].id, r, 4) == 0); /* addon ids are not playable reserves */ }
     snprintf(nome, sizeof nome, "%s-canais.png", saida); capturaTela(nome, w, 1);
+#ifdef NV_TOUCH_UI
+    if (getenv("NUVIO_CANAIS_TOQUE")) {
+      CatItem it; float x, y;
+      layout_tela_definir(1920, 1200); layout_modo_definir(atoi(getenv("NUVIO_CANAIS_TOQUE")));
+      ponteiro_iniciar(); ponteiro_teste_toque(1);
+      ponteiro_teste_janela(1920, 1200);
+      toqueQuadros(w, 6);
+      printf("toque: layout %.0fx%.0f mobile=%d catAberto=%d foco=%d/%d\n", NV_TELA_W, NV_TELA_H, layout_modo_mobile(), catAberto, focoLin, focoCol);
+      // 1) A tap on the 3rd channel row plays it.
+      assert(toqueAchar(ponteiroCanal, NULL, 0, 2, &x, &y));
+      printf("toque: linha 0/2 em %.0f,%.0f\n", x, y);
+      toqueTocar(x, y);
+      printf("toque: depois foco=%d/%d catAberto=%d pediuCanal=%d\n", focoLin, focoCol, catAberto, pediuCanal);
+      assert(focoLin == 0 && focoCol == 2);
+      assert(guia_pediu_canal(&it));
+      // 2) After picking a category in the sidebar, a tap on a channel still plays it.
+      toqueQuadros(w, 4);
+      assert(toqueAchar(ponteiroCategoria, NULL, 1, 0, &x, &y) || toqueAchar(ponteiroCategoria, ponteiroCategoria, 1, 0, &x, &y));
+      toqueTocar(x, y);
+      printf("toque: categoria -> foco=%d/%d catAberto=%d\n", focoLin, focoCol, catAberto);
+      toqueQuadros(w, 30);
+      // (no guia_atualizar here, so the list has not scrolled: tap a row on screen)
+      assert(toqueAchar(ponteiroCanal, NULL, 0, 1, &x, &y));
+      toqueTocar(x, y);
+      printf("toque: canal depois da categoria foco=%d/%d catAberto=%d\n", focoLin, focoCol, catAberto);
+      assert(focoCol == 1 && guia_pediu_canal(&it));
+      // 3) Preview on: the first tap plays the channel in the preview, a second
+      //    tap on it (or a tap on the preview) opens it full screen.
+      previewLigado = 1; previewId[0] = 0;
+      toqueQuadros(w, 4);
+      assert(toqueAchar(ponteiroCanal, NULL, 0, 3, &x, &y));
+      toqueTocar(x, y);
+      assert(focoCol == 3 && !guia_pediu_canal(&it) && guia_pediu_preview(&it));
+      toqueQuadros(w, 4);
+      toqueTocar(x, y);
+      assert(guia_pediu_canal(&it) && !guia_pediu_preview(&it));
+      toqueQuadros(w, 4);
+      assert(toqueAchar(NULL, ponteiroPreview, 0, 0, &x, &y));
+      toqueTocar(x, y);
+      assert(guia_pediu_canal(&it));
+      previewLigado = 0;
+      // 4) No Watch button under the preview (owner: tapping the channel is enough).
+      toqueQuadros(w, 4);
+      assert(!toqueAchar(NULL, heroBotaoAtivar, G_HB_ASSISTIR, 0, &x, &y));
+      assert(toqueAchar(NULL, heroBotaoAtivar, G_HB_FAV, 0, &x, &y));
+      puts("PASS: touch plays a channel row, after a category, first tap = preview; no Watch button");
+      layout_modo_definir(0); ponteiro_teste_toque(0);
+      focoLin = 0; focoCol = 0; catAberto = 0;
+    }
+#endif
     // Left opens Categories.
     { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_LEFT; guia_evento(&e); }
     assert(catAberto == 2); catAnim = 1;

@@ -3157,6 +3157,8 @@ static int previewFocoEh(const char *id) {
 
 static void previewPedir(GCanal *c) {
   if (!c || !c->id[0]) return;
+  printf("[guia] preview pedido: %.60s\n", c->nome ? c->nome : "");
+  fflush(stdout);
   canalParaItem(c, &pedPreviewItem);
   snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base);
   snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo);
@@ -3560,9 +3562,25 @@ int guia_reservas(const char *id, GuiaVariante *out, int max) {
 
 int guia_pediu_ir(void) { int v = pedIr; pedIr = 0; return v; }
 
+// UM TOQUE NO CANAL TOCA NO PREVIEW (dono, 01/12, tablet: "the channel doesnt
+// load in the preview ... only i need to click the channel"). No controle o
+// preview segue o foco sozinho; no dedo, focar E tocar, entao o primeiro toque
+// leva o canal para o preview e o segundo toque no mesmo canal (ou no proprio
+// preview) abre em tela cheia. Preview desligado: o toque abre direto.
+static Uint32 toqueCanalEm;
+static int toqueCanalPreview(GCanal *c) {
+  Uint32 t = toqueCanalEm;
+  toqueCanalEm = 0;
+  if (!t || SDL_GetTicks() - t > 250u || !c || !gCanais() || !previewLigado || overlay || player_aberto()) return 0;
+  if (previewFocoEh(c->id) || (!strcmp(c->id, player_id_canal()) && player_mini_no_guia_ativo())) return 0;
+  previewPedir(c);
+  previewUltLin = focoLin; previewUltCol = focoCol;
+  return 1;
+}
 static void acaoOk(void) {
   GCanal *c = linhaItem(focoLin, focoCol);
   EpgProg p;
+  if (toqueCanalPreview(c)) return;
   if (c && programaFocado(c, &p) && p.ini > time(NULL)) {
     char msg[200];
     int r = lembrete_alternar(c->id, c->nome, p.titulo, c->base, p.ini, p.fim);
@@ -5863,7 +5881,9 @@ static void desenharHeroCanal(GCanal *c, float ha, const EpgProg *p, int noAr) {
     txt_desenhar_alpha(t, x + sw + 16.0f, y + (32.0f - (float)t.h) * 0.5f, ha);
     y += 32.0f + 42.0f;
   }
-  // Botoes: Assistir (branco cheio), Favorito e Versoes (vidro).
+  // Botoes: Favorito e Versoes (vidro). Sem "Assistir" (dono, 01/12: "remove
+  // that watch button ... only i need to click the channel"): o toque no canal
+  // ja abre.
   { const char *rot[G_HB_N];
     char favRot[64];
     float bx = x, bh = 60.0f, by = fmaxf(y, G_PREVIEW_Y + G_PREVIEW_H + 250.0f);
@@ -5871,7 +5891,7 @@ static void desenharHeroCanal(GCanal *c, float ha, const EpgProg *p, int noAr) {
     snprintf(favRot, sizeof favRot, "%s %s", c->fav ? "\xe2\x98\x85" : "\xe2\x98\x86", i18n("Favorito"));
     rot[G_HB_ASSISTIR] = i18n("Assistir"); rot[G_HB_FAV] = favRot; rot[G_HB_VERSOES] = i18n("Versões");
     for (k = 0; k < G_HB_N; k++) {
-      if (k == G_HB_VERSOES && nv < 2) continue;
+      if (k == G_HB_ASSISTIR || (k == G_HB_VERSOES && nv < 2)) continue;
       int cheio = k == G_HB_ASSISTIR;
       TxtLinha t = cheio ? txt_linha(TXT_DET_BOTAO, rot[k], 18, 19, 22, 255)
                          : txt_linha(TXT_DET_BOTAO, rot[k], 240, 241, 245, 255);
@@ -5909,6 +5929,7 @@ static void previewCantosSuaves(GfxRect pv, float a) {
   gfx_rect((GfxRect){ pv.x, pv.y + pv.h - by, pv.w, by }, 0, GFX_VEU_CSS, 0, 0, 1, 0,
            NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, k);
 }
+static void ponteiroPreview(int a, int b);
 static void desenharHero(float a, time_t agoraT, time_t tFoco) {
   GCanal *c = linhaItem(focoLin, focoCol);
   GfxRect pv = { G_PREVIEW_X, G_PREVIEW_Y, G_PREVIEW_W, G_PREVIEW_H };
@@ -5990,7 +6011,10 @@ static void desenharHero(float a, time_t agoraT, time_t tFoco) {
              NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 0.85f * a);
   }
 
-  if (gCanais()) { desenharHeroCanal(c, ha, tem ? &p : NULL, noAr); return; }
+  if (gCanais()) {
+    if (a > 0.99f && !guiaCamadaAberta()) ponteiro_alvo(pv.x, pv.y, pv.w, pv.h, NULL, ponteiroPreview, 0, 0);
+    desenharHeroCanal(c, ha, tem ? &p : NULL, noAr); return;
+  }
 
   // Channel identity belongs with LIVE, below the header summary.
   { char num[16];
@@ -6816,6 +6840,17 @@ static void ponteiroCanal(int l, int i) {
   toquerol_limpar(toqueXde(l));
 #endif
   focoTopo = 0; focoLin = l; focoCol = i;
+  // O OK que vem logo atras deste foco e de um DEDO: acaoOk decide entre
+  // preview e tela cheia (toqueCanalPreview).
+  if (ponteiro_toque()) { toqueCanalEm = SDL_GetTicks(); if (!toqueCanalEm) toqueCanalEm = 1; }
+}
+// TOQUE NO PREVIEW: tela cheia do que toca nele (ou do canal focado).
+static void ponteiroPreview(int a, int b) {
+  GCanal *c = linhaItem(focoLin, focoCol);
+  (void)a; (void)b;
+  if (guiaCamadaAberta()) return;
+  if (player_mini_no_guia_ativo()) { pedRestaurar = 1; return; }
+  if (c) pedirCanal(c);
 }
 #ifdef NV_TOUCH_UI
 static void ponteiroCard(float x, float y, int l, int i) {

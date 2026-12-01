@@ -1166,7 +1166,7 @@ static void ajcCenaOpcao(int sec, int op) {
     case AJ_EM_SAIR: case AJ_PX_ENTRAR: case AJ_PX_SERVIDOR: case AJ_PX_SAIR:
       ajcCenaServico(op, "aj_server"); return;
     case AJ_XTREAM_SERVIDOR: case AJ_XTREAM_USUARIO: case AJ_XTREAM_SENHA: case AJ_XTREAM_CONTA: case AJ_XTREAM_LIMPAR:
-    case AJ_XTREAM_RESERVAS:
+    case AJ_XTREAM_RESERVAS: case AJ_XTREAM_RESERVA2: case AJ_XTREAM_RESERVA3: case AJ_XTREAM_RESERVA4:
     case AJ_STALKER_PORTAL: case AJ_STALKER_MAC: case AJ_STALKER_LIMPAR:
       ajcCenaServico(op, "aj_tv-minimal-play"); return;
     default: break;

@@ -205,6 +205,37 @@ const char *xtream_reservas_texto(void) {
   pthread_mutex_unlock(&trava);
   return t;
 }
+const char *xtream_reserva(int k) {
+  static char t[260];
+  t[0] = 0;
+  pthread_mutex_lock(&trava);
+  carregarTravado();
+  if (k >= 0 && k < nReservas) {
+    const char *r = reservas[k];
+    if (!strncmp(r, "http://", 7)) r += 7;
+    snprintf(t, sizeof t, "%s", r);
+  }
+  pthread_mutex_unlock(&trava);
+  return t;
+}
+int xtream_definir_reserva(int k, const char *txt) {
+  char cop[XT_RESERVAS_MAX][256], lista[XT_RESERVAS_MAX * 260 + 8];
+  size_t u = 0;
+  int n;
+  if (k < 0 || k >= XT_RESERVAS_MAX) return 0;
+  pthread_mutex_lock(&trava);
+  carregarTravado();
+  n = nReservas;
+  for (int i = 0; i < n; i++) snprintf(cop[i], sizeof cop[i], "%s", reservas[i]);
+  pthread_mutex_unlock(&trava);
+  lista[0] = 0;
+  for (int i = 0; i < XT_RESERVAS_MAX && u < sizeof lista; i++) {
+    const char *v = i == k ? (txt ? txt : "") : i < n ? cop[i] : "";
+    if (!v[0]) continue;
+    u += (size_t)snprintf(lista + u, sizeof lista - u, "%s%s", u ? ", " : "", v);
+  }
+  return xtream_definir_reservas(lista);
+}
 int xtream_reservas_n(void) {
   int n;
   pthread_mutex_lock(&trava); carregarTravado(); n = nReservas; pthread_mutex_unlock(&trava);
@@ -430,6 +461,12 @@ static char *chamarStEm(const char *srvPedido, const char *acao, int prazo, int 
 // outros (principal e reservas). So pula para o proximo quando o servidor nao
 // responde ou responde 5xx — 401/403 e credencial, igual em todo DNS do
 // provedor. O que responder vira o ativo: a lista e o video passam a usa-lo.
+// O PRINCIPAL VOLTA (dono, 01/12: "my server"): passados XT_PRINCIPAL_DE_NOVO_S
+// da ultima falha dele, o principal e tentado antes da reserva ativa. Antes
+// disso a reserva que respondeu vai na frente, para um principal fora do ar
+// nao custar um prazo inteiro em cada pedido.
+#define XT_PRINCIPAL_DE_NOVO_S 300
+static time_t principalFalhouEm;
 static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao sessao) {
   char cand[1 + XT_RESERVAS_MAX][256];
   int idx[1 + XT_RESERVAS_MAX], n = 0, k;
@@ -437,8 +474,10 @@ static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao s
   pthread_mutex_lock(&trava);
   carregarTravado();
   if (servidor[0]) {
+    int principalPrimeiro = !principalFalhouEm || time(NULL) - principalFalhouEm >= XT_PRINCIPAL_DE_NOVO_S;
+    if (principalPrimeiro) { snprintf(cand[n], sizeof cand[0], "%s", servidor); idx[n++] = -1; }
     if (ativo >= 0 && ativo < nReservas) { snprintf(cand[n], sizeof cand[0], "%s", reservas[ativo]); idx[n++] = ativo; }
-    snprintf(cand[n], sizeof cand[0], "%s", servidor); idx[n++] = -1;
+    if (!principalPrimeiro) { snprintf(cand[n], sizeof cand[0], "%s", servidor); idx[n++] = -1; }
     for (k = 0; k < nReservas; k++)
       if (k != ativo) { snprintf(cand[n], sizeof cand[0], "%s", reservas[k]); idx[n++] = k; }
   }
@@ -461,6 +500,7 @@ static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao s
       pthread_mutex_unlock(&trava);
       return r;
     }
+    if (idx[k] < 0 && n > 1) principalFalhouEm = time(NULL);
     if (k + 1 < n) { printf("[xtream] sem resposta (HTTP %d), tentando a proxima reserva\n", st); fflush(stdout); }
   }
   return r;

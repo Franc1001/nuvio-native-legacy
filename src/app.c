@@ -6684,6 +6684,8 @@ void app_atualizar(float dt, Uint32 agora) {
         player_fechar_mini();
       float x, y, w, h;
       guia_preview_rect(&x, &y, &w, &h);
+      printf("[guia] preview abre em %.0f,%.0f %.0fx%.0f\n", x, y, w, h);
+      fflush(stdout);
       player_mini_no_guia(x, y, w, h);
       player_manter_mini();
       tocarCanal(&it);

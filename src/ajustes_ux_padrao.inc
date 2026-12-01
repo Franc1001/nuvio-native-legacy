@@ -354,3 +354,4 @@
   0, /* hero logo and information size: Normal */
   0, /* folder hero details: On (V_LIGA 0) */
   0, /* Xtream backup servers: action (fork) */
+  0, 0, 0, /* Xtream backup servers 2-4: actions (fork) */

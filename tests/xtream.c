@@ -408,6 +408,14 @@ int main(void) {
   statusHttp = 200;
   assert(xtream_definir_reservas("") && xtream_reservas_n() == 0 && !strstr(disco, "reserva\t"));
   puts("ok  reservas: volta ao principal; 401 nao troca; vazio apaga");
+  // Ajustes: uma linha por servidor de reserva (dono, 01/12).
+  assert(xtream_definir_reserva(0, "a.tv:8080") && xtream_definir_reserva(1, "b.tv") && xtream_reservas_n() == 2);
+  assert(!strcmp(xtream_reserva(0), "a.tv:8080") && !strcmp(xtream_reserva(1), "b.tv") && !xtream_reserva(2)[0]);
+  assert(xtream_definir_reserva(0, "") && xtream_reservas_n() == 1 && !strcmp(xtream_reserva(0), "b.tv"));
+  assert(xtream_definir_reserva(3, "c.tv") && xtream_reservas_n() == 2 && !strcmp(xtream_reserva(1), "c.tv"));
+  assert(xtream_definir_reserva(1, "meu.servidor.tv:8080") && xtream_reservas_n() == 1);
+  assert(xtream_definir_reserva(0, "") && xtream_reservas_n() == 0);
+  puts("ok  reservas: uma por linha, vazio remove a linha");
   puts("xtream: tudo ok");
   return 0;
 }

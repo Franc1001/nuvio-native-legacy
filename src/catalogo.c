@@ -2406,11 +2406,15 @@ int cat_acrescentar(const CatItem *item) {
   // Mesma regra de cat_acrescentar_lote: `n` so com a trava.
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
-  if (n < 1 || n >= CAT_MAX) { pthread_mutex_unlock(&pubTrava); return -1; }
+  // Catalogo VAZIO tambem aceita (fork): sem conta e sem add-on a Home nao
+  // tem item nenhum, e o canal de IPTV que vai tocar precisa de um indice.
+  // O guarda antigo (n < 1) fazia tocarCanal desistir calado: nem preview
+  // nem tela cheia abriam, enquanto o diagnostico (video direto) tocava.
+  if (n < 0 || n >= CAT_MAX) { pthread_mutex_unlock(&pubTrava); return -1; }
   novoN = n + 1;
   novo = malloc(sizeof(CatItem) * (size_t)novoN);
   if (!novo) { pthread_mutex_unlock(&pubTrava); return -1; }
-  memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
+  if (n > 0) memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
   memcpy(&novo[n], item, sizeof(CatItem));
   aposentar(itens);
   __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);

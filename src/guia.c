@@ -3513,13 +3513,28 @@ static void versoesEvento(SDL_Keycode k, int repeat) {
     if (verFoco >= 0 && verFoco < verN && verIdx[verFoco] < nCanais) pedirCanal(&canais[verIdx[verFoco]]);
   }
 }
+// TOQUE NUMA VERSAO (dono, 01/12, tablet: "with right button to choose
+// version"): o botao Versoes abre o painel, e tocar numa linha dele toca
+// aquela versao em tela cheia, como o OK do controle.
+static void ponteiroVersaoFoco(int k, int b) { (void)b; if (verAberto && k >= 0 && k < verN) verFoco = k; }
+static void ponteiroVersao(int k, int b) {
+  (void)b;
+  if (!verAberto || k < 0 || k >= verN) return;
+  verFoco = k;
+  versoesEvento(SDLK_RETURN, 0);
+}
+static void ponteiroVersoesFechar(int a, int b) { (void)a; (void)b; verAberto = 0; }
+static void ponteiroVersaoNada(int a, int b) { (void)a; (void)b; }
 static void desenharVersoes(float a) {
   float x = G_C_RX, w = G_C_PREV_W, y = G_C_PREV_Y;
   GfxRect c;
   int tf = ajustes_tinta_foco();
   if (!verAberto) return;
+  // Camada do painel: tocar fora dele fecha (o Voltar faz o mesmo).
+  if (a > 0.99f) { ponteiro_camada(); ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroVersoesFechar, 0, 0); }
   c = (GfxRect){ x, y, w, 70.0f + (float)verN * 82.0f };
   if (c.y + c.h > NV_TELA_H - 80.0f) c.h = NV_TELA_H - 80.0f - c.y;
+  if (a > 0.99f) ponteiro_alvo(c.x, c.y, c.w, c.h, NULL, ponteiroVersaoNada, 0, 0);
   gfx_vidro_ou_solido(c, 22.0f / c.h, GFX_VIDRO_DENS, a, .071f, .075f, .086f, .97f);
   { TxtLinha t = txt_linha(TXT_PG_ROTULO, versoesRotulo(verN), 150, 153, 162, 255);
     txt_desenhar_alpha(t, c.x + 24.0f, c.y + 20.0f, a); }
@@ -3531,6 +3546,7 @@ static void desenharVersoes(float a) {
       char lin[260];
       const char *res = canalResRotulo(g);
       if (r.y + r.h > c.y + c.h) break;
+      if (a > 0.99f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroVersaoFoco, ponteiroVersao, k, 0);
       if (foc) plrui_linha_foco(r, 18.0f, a);
       snprintf(lin, sizeof lin, "%s", g->nome);
       TxtLinha t = txt_linha_corta(TXT_BODY, lin, cc, cc, cc, 255, r.w - 200.0f);
@@ -3562,25 +3578,9 @@ int guia_reservas(const char *id, GuiaVariante *out, int max) {
 
 int guia_pediu_ir(void) { int v = pedIr; pedIr = 0; return v; }
 
-// UM TOQUE NO CANAL TOCA NO PREVIEW (dono, 01/12, tablet: "the channel doesnt
-// load in the preview ... only i need to click the channel"). No controle o
-// preview segue o foco sozinho; no dedo, focar E tocar, entao o primeiro toque
-// leva o canal para o preview e o segundo toque no mesmo canal (ou no proprio
-// preview) abre em tela cheia. Preview desligado: o toque abre direto.
-static Uint32 toqueCanalEm;
-static int toqueCanalPreview(GCanal *c) {
-  Uint32 t = toqueCanalEm;
-  toqueCanalEm = 0;
-  if (!t || SDL_GetTicks() - t > 250u || !c || !gCanais() || !previewLigado || overlay || player_aberto()) return 0;
-  if (previewFocoEh(c->id) || (!strcmp(c->id, player_id_canal()) && player_mini_no_guia_ativo())) return 0;
-  previewPedir(c);
-  previewUltLin = focoLin; previewUltCol = focoCol;
-  return 1;
-}
 static void acaoOk(void) {
   GCanal *c = linhaItem(focoLin, focoCol);
   EpgProg p;
-  if (toqueCanalPreview(c)) return;
   if (c && programaFocado(c, &p) && p.ini > time(NULL)) {
     char msg[200];
     int r = lembrete_alternar(c->id, c->nome, p.titulo, c->base, p.ini, p.fim);
@@ -3817,6 +3817,10 @@ static void catMover(int dir) {
 static void catFechar(void) { catAberto = 0; dirSeg = 0; }
 // Entra na categoria escolhida: primeiro canal dela, foco de volta na grade.
 static void catConfirmar(void) {
+#ifdef NV_TOUCH_UI
+  // A categoria escolhida aparece mesmo com a lista solta pelo dedo.
+  toquerol_limpar(&toqueLista); toquerol_limpar(&toqueGradeY);
+#endif
   if (catFoco != focoLin) { focoLin = catFoco; focoCol = 0; }
   focoTopo = 0;
   catFechar();
@@ -5327,6 +5331,15 @@ void guia_atualizar(float dt, Uint32 agora) {
     if (alvo > maxY) alvo = maxY;
     if (alvo < 0.0f) alvo = 0.0f;
 #ifdef NV_TOUCH_UI
+    // A LISTA SOLTA PELO DEDO VOLTA A SEGUIR O FOCO quando o foco muda por
+    // outro caminho (dono, 01/12, tablet: rolou a lista com o dedo, tocou numa
+    // categoria e a lista ficou parada na primeira, so o heroi mudou). Rolar
+    // com o dedo nao muda o foco; qualquer mudanca dele depois disso (categoria,
+    // busca, versao) e um pedido para mostrar a linha focada.
+    { static int livreLin = -1, livreCol = -1;
+      if (!toquerol_livre(&toqueLista)) livreLin = -1;
+      else if (livreLin < 0) { livreLin = focoLin; livreCol = focoCol; }
+      else if (livreLin != focoLin || livreCol != focoCol) { toquerol_limpar(&toqueLista); livreLin = -1; } }
     if (!toquerol_livre(&toqueLista))
 #endif
       rolL = anim_mola2(&velL, rolL, alvo, dt, NV_MOLA_SCROLL);
@@ -5978,7 +5991,9 @@ static void desenharHero(float a, time_t agoraT, time_t tFoco) {
     if (gCanais()) previewCantosSuaves(pv, a);
     { float badgeX = pv.x + (gRetrato() || gCanais() ? 20.0f : 240.0f);
       float badgeY = gCanais() ? pv.y + 20.0f : pv.y + pv.h - (gRetrato() ? 52.0f : 180.0f);
-      guia_selo_ao_vivo(badgeX, badgeY, a); }
+      // Com o painel de versoes por cima do preview o selo sairia por cima
+      // do titulo do painel.
+      if (!verAberto) guia_selo_ao_vivo(badgeX, badgeY, a); }
   } else if (anda && focado) {
     // encolhendo: nada aqui, o furo do degrau vem por cima de tudo
   } else {
@@ -6839,10 +6854,10 @@ static void ponteiroCanal(int l, int i) {
   toquerol_limpar(&toqueGradeY); toquerol_limpar(&toqueLista);
   toquerol_limpar(toqueXde(l));
 #endif
+  // UM TOQUE NO CANAL ABRE EM TELA CHEIA (dono, 01/12, tablet: "when i click
+  // why doesnt came a full screen"): o OK que vem logo atras deste foco e o
+  // mesmo do controle. O preview continua seguindo o foco do controle.
   focoTopo = 0; focoLin = l; focoCol = i;
-  // O OK que vem logo atras deste foco e de um DEDO: acaoOk decide entre
-  // preview e tela cheia (toqueCanalPreview).
-  if (ponteiro_toque()) { toqueCanalEm = SDL_GetTicks(); if (!toqueCanalEm) toqueCanalEm = 1; }
 }
 // TOQUE NO PREVIEW: tela cheia do que toca nele (ou do canal focado).
 static void ponteiroPreview(int a, int b) {

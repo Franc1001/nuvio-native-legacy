@@ -76,6 +76,19 @@ int main(void) {
   CatItem extra;
   int idx = -1, entraram;
 
+  // 0. Catalogo VAZIO (sem conta e sem add-on): o canal de IPTV que vai
+  //    tocar ainda ganha um indice. Antes cat_acrescentar recusava e
+  //    tocarCanal desistia calado (fork, 01/12: nenhum canal abria).
+  assert(cat_n() == 0);
+  memset(&extra, 0, sizeof extra);
+  snprintf(extra.imdb, sizeof extra.imdb, "xt:1:50000");
+  snprintf(extra.tipo, sizeof extra.tipo, "channel");
+  idx = cat_acrescentar(&extra);
+  assert(idx == 0 && cat_n() == 1 && !strcmp(cat_item(0)->imdb, "xt:1:50000"));
+  assert(cat_indice_por_imdb("xt:1:50000") == 0);
+  cat_quadro();
+  printf("ok  cat_acrescentar com catalogo vazio\n");
+
   // 1. cat_acrescentar_lote (contalib, busca, spotlight).
   publicar(4, 0);
   cat_quadro();

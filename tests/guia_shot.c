@@ -535,26 +535,31 @@ int main(int argc, char **argv) {
       toqueTocar(x, y);
       printf("toque: canal depois da categoria foco=%d/%d catAberto=%d\n", focoLin, focoCol, catAberto);
       assert(focoCol == 1 && guia_pediu_canal(&it));
-      // 3) Preview on: the first tap plays the channel in the preview, a second
-      //    tap on it (or a tap on the preview) opens it full screen.
+      // 3) Preview on: a tap still opens the channel full screen (owner, 01/12:
+      //    "when i click why doesnt came a full screen"), and a tap on the
+      //    preview opens what it shows.
       previewLigado = 1; previewId[0] = 0;
       toqueQuadros(w, 4);
       assert(toqueAchar(ponteiroCanal, NULL, 0, 3, &x, &y));
       toqueTocar(x, y);
-      assert(focoCol == 3 && !guia_pediu_canal(&it) && guia_pediu_preview(&it));
-      toqueQuadros(w, 4);
-      toqueTocar(x, y);
-      assert(guia_pediu_canal(&it) && !guia_pediu_preview(&it));
+      assert(focoCol == 3 && guia_pediu_canal(&it) && !guia_pediu_preview(&it));
       toqueQuadros(w, 4);
       assert(toqueAchar(NULL, ponteiroPreview, 0, 0, &x, &y));
       toqueTocar(x, y);
       assert(guia_pediu_canal(&it));
       previewLigado = 0;
+      // 3b) A list scrolled freely by the finger follows a picked category
+      //     (owner, 01/12: the list stayed on the first category, only the hero changed).
+      toqueLista.livre = 1;
+      toqueQuadros(w, 4);
+      assert(toqueAchar(ponteiroCategoria, NULL, 1, 0, &x, &y) || toqueAchar(ponteiroCategoria, ponteiroCategoria, 1, 0, &x, &y));
+      toqueTocar(x, y);
+      assert(focoLin == 1 && !toquerol_livre(&toqueLista));
       // 4) No Watch button under the preview (owner: tapping the channel is enough).
       toqueQuadros(w, 4);
       assert(!toqueAchar(NULL, heroBotaoAtivar, G_HB_ASSISTIR, 0, &x, &y));
       assert(toqueAchar(NULL, heroBotaoAtivar, G_HB_FAV, 0, &x, &y));
-      puts("PASS: touch plays a channel row, after a category, first tap = preview; no Watch button");
+      puts("PASS: touch plays a channel row full screen, after a category and with preview on; no Watch button");
       layout_modo_definir(0); ponteiro_teste_toque(0);
       focoLin = 0; focoCol = 0; catAberto = 0;
     }
@@ -572,6 +577,25 @@ int main(int argc, char **argv) {
     { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RIGHT; guia_evento(&e); }
     assert(verAberto && verN == 2);
     snprintf(nome, sizeof nome, "%s-canais-versoes.png", saida); capturaTela(nome, w, 1);
+#ifdef NV_TOUCH_UI
+    // A tap on a version plays that version full screen; a tap outside closes.
+    { CatItem it; float x, y; char quer[sizeof it.imdb];
+      ponteiro_teste_toque(1);
+      snprintf(quer, sizeof quer, "%s", canais[verIdx[1]].id);
+      toqueQuadros(w, 4);
+      assert(toqueAchar(ponteiroVersaoFoco, ponteiroVersao, 1, 0, &x, &y));
+      toqueTocar(x, y);
+      assert(!verAberto && guia_pediu_canal(&it) && !strcmp(it.imdb, quer));
+      { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RIGHT; guia_evento(&e); }
+      assert(verAberto);
+      toqueQuadros(w, 4);
+      toqueTocar(40.0f, NV_TELA_H - 20.0f);
+      assert(!verAberto && !guia_pediu_canal(&it));
+      { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RIGHT; guia_evento(&e); }
+      assert(verAberto);
+      ponteiro_teste_toque(0);
+      puts("PASS: touch picks a channel version; a tap outside closes the list"); }
+#endif
     verAberto = 0;
     // Hold OK: the channel options sheet (fork). A held OK's key repeat must not pick a row.
     // (guia_atualizar would start a real load here, so open it the way the hold does.)

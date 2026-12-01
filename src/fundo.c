@@ -1,4 +1,5 @@
 // FUNDO ATRAS DOS PAINEIS. Ver fundo.h.
+#include "tema.h"
 #include "fundo.h"
 #include "ajustes.h"
 #include "corviva.h"
@@ -360,6 +361,10 @@ static void frostLuzes(float c[12]) {
   for (i = 0; i < 3; i++) {
     for (j = 0; j < 3; j++) c[i * 3 + j] = ac[j] + (nv_ambiente_viva[i][j] - ac[j]) * k;
     c[9 + i] = F[i] + (FI[i] - F[i]) * k;
+    // Tema de cores (tema.h): a luz cinza (acento Branco) vira a do tema; no
+    // Preto OLED as luzes quase somem, o fundo fica preto de verdade.
+    tema_mapear(&c[i * 3], &c[i * 3 + 1], &c[i * 3 + 2]);
+    if (tema_atual() == 1) c[9 + i] *= 0.35f;
   }
 }
 static void frost(GfxRect r, float raioPx, float a) {

@@ -204,6 +204,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_TMDB_IDIOMA: return "aj_file-text";
     case AJ_TEMA: return "aj_palette";
     case AJ_FUNDO: return "aj_images";
+    case AJ_TEMA_FUNDO: return "aj_palette";
     case AJ_COR_LOGO: return "aj_palette";
     case AJ_VIDRO: return "aj_layers";
     case AJ_FONTE_UI: return "aj_type";

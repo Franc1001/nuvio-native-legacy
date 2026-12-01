@@ -355,3 +355,4 @@
   0, /* folder hero details: On (V_LIGA 0) */
   0, /* Xtream backup servers: action (fork) */
   0, 0, 0, /* Xtream backup servers 2-4: actions (fork) */
+  0, /* color theme: Graphite (fork) */

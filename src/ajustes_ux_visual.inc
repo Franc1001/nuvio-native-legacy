@@ -238,7 +238,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_XTREAM_SERVIDOR: return "aj_server";
     case AJ_XTREAM_USUARIO: return "aj_server";
     case AJ_XTREAM_SENHA: return "aj_server";
-    case AJ_XTREAM_CONTA: case AJ_XTREAM_CONEXOES: return "aj_server";
+    case AJ_XTREAM_CONTA: case AJ_XTREAM_CONEXOES: case AJ_XTREAM_RESERVAS: return "aj_server";
     case AJ_XTREAM_LIMPAR: return "aj_server";
     case AJ_STALKER_PORTAL: return "aj_server";
     case AJ_STALKER_MAC: return "aj_server";

@@ -404,7 +404,7 @@ int main(int argc, char **argv) {
       gTopoRotulos(labels); gTopoLarguras(labels, widths);
       float right = G_AREA_DIR - txt_linha(TXT_CALLOUT, "23:59", 255, 255, 255, 255).w - 36;
       gTopoAjustar(widths, xs, right);
-      float titleRight = G_AREA_X + txt_linha(TXT_ILHA_TITULO, i18n("Guia TV"), 255, 255, 255, 255).w;
+      float titleRight = G_AREA_X + txt_linha(TXT_ILHA_TITULO, i18n("TV ao vivo"), 255, 255, 255, 255).w;
       assert(xs[0] == G_AREA_X && titleRight < right);
       assert(G_CHIPS_Y >= G_TOPO_Y + G_TOPO_H + 12);
       for (int chip = 0; chip < G_TOPO_PRIMARIOS; chip++) {

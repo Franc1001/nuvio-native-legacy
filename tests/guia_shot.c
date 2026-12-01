@@ -446,6 +446,25 @@ int main(int argc, char **argv) {
     assert(verAberto && verN == 2);
     snprintf(nome, sizeof nome, "%s-canais-versoes.png", saida); capturaTela(nome, w, 1);
     verAberto = 0;
+    // Hold OK: the channel options sheet (fork). A held OK's key repeat must not pick a row.
+    // (guia_atualizar would start a real load here, so open it the way the hold does.)
+    okDesde = 1; okLongo = 1;
+    fopCanalAbrir(linhaItem(focoLin, focoCol));
+    assert(fopAberto && fopModo == FOP_CANAL && fopAcaoIndice(FA_RESERVAS) >= 0 && fopAcaoIndice(FA_VERSOES) >= 0);
+    { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; e.key.repeat = 1; guia_evento(&e); }
+    assert(fopAberto);
+    fopFoco = fopAcaoIndice(FA_ORDEM);
+    snprintf(nome, sizeof nome, "%s-canais-opcoes.png", saida); capturaTela(nome, w, 1);
+    // Group order: A-Z puts AL ALBANIA first; Provider brings XMAS back.
+    grupoOrdemDefinir(G_ORD_AZ);
+    assert(!strncmp(linhaNome(0), "AL ALBANIA", 10));
+    grupoOrdemDefinir(G_ORD_MAIS);
+    assert(linhaN(0) >= linhaN(1) && linhaN(1) >= linhaN(2));
+    grupoOrdemDefinir(G_ORD_PROVEDOR);
+    assert(!strncmp(linhaNome(0), "XMAS", 4));
+    { SDL_Event e = {0}; e.type = SDL_KEYUP; e.key.keysym.sym = SDLK_RETURN; guia_evento(&e); }
+    fopAberto = 0; okDesde = 0; okLongo = 0;
+    focoLin = 0; focoCol = 0;
     fundirAlternar(); assert(!fusAtivo && linhaN(0) == 8);
     puts("PASS: channel list, Left opens categories, merged channels and versions");
     tex_encerrar(); txt_encerrar(); gfx_encerrar();
@@ -583,7 +602,7 @@ int main(int argc, char **argv) {
     capturaPainel(nome, w, 3); }
   // ESCOLHER GRADE DESTE CANAL (M5): opcoes do canal -> lista de grades.
   focoFontes = 0;
-  fopCanalAbrir(&canais[0]); fopFoco = 1; fopCanalOk(); fopFoco = 2;
+  fopCanalAbrir(&canais[0]); fopFoco = fopAcaoIndice(FA_GRADE); fopCanalOk(); fopFoco = 2;
   snprintf(nome, sizeof nome, "%s-grade-manual.bmp", saida);
   capturaTela(nome, w, 1);
   fopAberto = 0;

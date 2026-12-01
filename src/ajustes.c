@@ -730,6 +730,7 @@ typedef enum {
   AJ_XTREAM_RESERVAS,  // fork: backup servers of the selected Xtream account; stored with the account, append-only
   // fork: one row per backup server (AJ_XTREAM_RESERVAS is server 1). Append-only.
   AJ_XTREAM_RESERVA2, AJ_XTREAM_RESERVA3, AJ_XTREAM_RESERVA4,
+  AJ_TEMA_FUNDO,       // fork: color theme (tema.h), 0 Grafite; device-local, append-only
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -759,6 +760,8 @@ static const char *V_TELA_ABERTURA[] = { "Cinema", "Detalhada" };
 static const char *V_ABERTURA_FUNDO[] = { "Desligado", "Arte", "Arte borrada" };
 static const char *V_ABERTURA_ESTILO[] = { "Centro", "Canto" };
 static const char *V_ARTE_TOM[] = { "Vívido", "Claro" };
+// fork: na ordem de tema.c (BASE/SUP).
+static const char *V_TEMA_FUNDO[] = { "Grafite", "Preto OLED", "Azul meia-noite", "Berinjela", "Floresta", "Café", "Vinho" };
 static const char *V_NT_EP[]    = { "Como na linha do título", "IMDb", "TMDB", "IMDb + TMDB", "Desligado" };
 static const char *V_PALCO_FUNDO[] = { "Cortina", "Como está", "Só arte", "Preto", "Aura", "Tríptico", "Monumento" };
 static const char *V_TITULO_FIL[] = { "Clássico", "Ilha", "Editorial", "Acento" };
@@ -1872,6 +1875,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Servidor de reserva 2"),
   ACAO("Servidor de reserva 3"),
   ACAO("Servidor de reserva 4"),
+  ESC("Tema de cores", V_TEMA_FUNDO, 7),               // local: themeLocal (fork)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2209,6 +2213,7 @@ static const char *CHAVE[] = {
   "-xtreamReserva2",
   "-xtreamReserva3",
   "-xtreamReserva4",
+  "colorThemeLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3067,6 +3072,7 @@ int ajustes_fundo(void) {
   int v = valor[AJ_FUNDO]; return v >= 0 && v < 3 ? v : 0;
 #endif
 }
+int ajustes_tema_fundo(void) { int v = valor[AJ_TEMA_FUNDO]; return v >= 0 && v < 7 ? v : 0; }
 int ajustes_vidro_contorno(void) {
   return lig(AJ_VIDRO_CONTORNO);
 }
@@ -6148,6 +6154,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_FUNDO:          /* o desfoque custa GPU desta TV; o web nao tem */
     case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: /* teste do vidro: visual desta TV */
     case AJ_SUAVIZAR_DEGRADES: /* panel banding and grain preference, only this TV */
+    case AJ_TEMA_FUNDO:     /* fork: color theme, only this TV */
     case AJ_VIDRO_QUALIDADE: /* o custo do desfoque e da GPU desta TV */
     case AJ_SELO_VISTO:     /* o web nao tem a escolha */
     case AJ_OCULTAR_FILMES_VISTOS: /* por perfil desta TV; fora do blob da conta */
@@ -7987,6 +7994,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_VIDRO_OPAC: return "Teste: quanto os painéis de vidro deixam a arte aparecer. O valor do meio é o de hoje; menos é mais transparente, mais é mais escuro e fácil de ler.";
     case AJ_VIDRO_QUALIDADE: return "Quanto o vidro custa na GPU desta TV. Automática (padrão): vidro fosco com desfoque; se a TV engasgar, passa sozinha ao vidro esfumaçado até reiniciar o app. Desempenho: vidro esfumaçado em todo lugar, sem desfoque. Alta: sempre o desfoque. Vale só nesta TV.";
     case AJ_VIDRO_FOSCO: return "Teste: põe a arte borrada atrás de cada painel de vidro, como um vidro jateado. Onde não há arte borrada, o vidro fica como sempre.";
+    case AJ_TEMA_FUNDO: return "A cor do fundo e dos painéis. Preto OLED apaga os pixels nas telas OLED. A cor de destaque continua a sua. Só nesta TV.";
     case AJ_FUNDO: return "O que fica atrás dos painéis. Arte: a imagem do título, nítida. Arte borrada: a imagem do título desfocada. Frost: superfície fosca tingida pela cor de destaque. Com a interface de vidro desligada os painéis são opacos e o efeito é pequeno.";
     case AJ_P2P_LIGADO:
       // Com o motor neste pacote o aviso diz o que a TV passa a fazer (baixar
@@ -10847,7 +10855,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_IDIOMA: case AJ_ANIM: case AJ_TEMA: case AJ_ARTE_TOM:
     case AJ_COR_LOGO: case AJ_FONTE_UI: case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ACENTO:
     case AJ_RELOGIO: case AJ_RELOGIO_POS: case AJ_SAIDA_PLAYER: case AJ_RELOGIO_12H:
-    case AJ_TAMANHO_UI: case AJ_ESCALA_TEXTO: case AJ_DET_ESPACO: case AJ_TAMANHO_AJUSTES: case AJ_LAYOUT_AJUSTES: case AJ_INTERFACE_MODO: case AJ_TECLADO_ANDROID: case AJ_FUNDO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE:
+    case AJ_TAMANHO_UI: case AJ_ESCALA_TEXTO: case AJ_DET_ESPACO: case AJ_TAMANHO_AJUSTES: case AJ_LAYOUT_AJUSTES: case AJ_INTERFACE_MODO: case AJ_TECLADO_ANDROID: case AJ_FUNDO: case AJ_TEMA_FUNDO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE:
     case AJ_AVANCADAS: case AJ_LOGO_APP: case AJ_ABERTURA:
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_HDR_UI: case AJ_MANTER_VIDEO:
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE:

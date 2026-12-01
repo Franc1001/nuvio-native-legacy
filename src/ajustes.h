@@ -266,6 +266,8 @@ int  ajustes_vidro(void);
 int  ajustes_vidro_contorno(void);
 // Accent focus is independent of glass: tinted glass or a solid tinted plate.
 int  ajustes_foco_acento(void);
+// fork: "Tema de cores" (tema.h), 0 Grafite .. 6 Vinho.
+int  ajustes_tema_fundo(void);
 // Ajustes > Conta, "Usar os addons do perfil principal" (padrao ligado): o
 // perfil que nao e o principal le os addons do principal. Ver perfis_ativo_addons.
 int  ajustes_addons_do_principal(void);

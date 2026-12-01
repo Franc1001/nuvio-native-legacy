@@ -1,5 +1,6 @@
 #include "gfx.h"
 #include "tex_cache.h"
+#include "tema.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include "gfx_smartphone_png.h"
@@ -2470,6 +2471,12 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   // texturas de uma cena que ainda nao entrou): todo modo multiplica o alfa
   // pelo grupo, entao nada chegaria a tela — nao gasta a GPU com isso.
   if (gfx_opacidade_grupo <= 0.0f) return;
+  // TEMA DE CORES (fork, tema.h): os cinzas das superficies e do texto viram a
+  // familia do tema. So nos modos de cor lisa: arte e poster nao mudam.
+  if (modo == GFX_COR || modo == GFX_TEXTO || modo == GFX_ANEL || modo == GFX_MARCA ||
+      modo == GFX_LINHA || modo == GFX_ESQUELETO || modo == GFX_COR_GRAD || modo == GFX_ANEL_GRAD ||
+      modo == GFX_VEU_CSS)
+    tema_mapear(&cr, &cg, &cb);
   // BRILHO DA INTERFACE DO PLAYER: multiplica a cor, nao o alfa (esmaecer.h).
   if (gfx_osd_mult < 0.999f &&
       (modo == GFX_COR || modo == GFX_TEXTO || modo == GFX_ANEL || modo == GFX_MARCA)) {
@@ -3950,8 +3957,11 @@ static void vidroAplicar(Programa *P, GfxRect r) {
   glUniform4f(u[VID_V0], hw, hh, rp, bevel > 1.0f ? bevel : 1.0f);
   glUniform4f(u[VID_V1], lente, barra ? 0.6f : 0.0f, sy > 1.0f ? sy : 1.0f, vidPend.fonte ? 1.0f : 0.0f);
   glUniform2f(u[VID_UVPX], 1.0f / (float)telaW, -1.0f / (float)telaH);
-  glUniform4fv(u[VID_SCRT], 1, vidPend.scrT);
-  glUniform4fv(u[VID_SCRB], 1, vidPend.scrB);
+  { float t[4], b[4];   // Tema de cores (tema.h): o scrim cinza do vidro na familia do tema
+    memcpy(t, vidPend.scrT, sizeof t); memcpy(b, vidPend.scrB, sizeof b);
+    tema_mapear(&t[0], &t[1], &t[2]); tema_mapear(&b[0], &b[1], &b[2]);
+    glUniform4fv(u[VID_SCRT], 1, t);
+    glUniform4fv(u[VID_SCRB], 1, b); }
   glUniform4f(u[VID_ARO], 1.0f, 1.0f, 1.0f, vidPend.aro);
   glUniform4f(u[VID_AROLUZ], 1.0f, 1.0f, 1.0f, vidPend.aroLuz);
   glUniform4f(u[VID_LUZBORDA], 1.0f, 1.0f, 1.0f, 0.14f);

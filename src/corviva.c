@@ -1,6 +1,7 @@
 // Cor viva: o destaque (e o fundo, o degrade e a luz ambiente) seguindo a arte
 // do titulo em cena. O porque de cada peca esta em corviva.h; aqui ficam as
 // medidas.
+#include "tema.h"
 #include "corviva.h"
 #include "dados.h"
 #include <math.h>
@@ -707,9 +708,9 @@ void corviva_quadro(float dt, int modo, int usarLogo, int reduzido) {
     // only lowers chroma further. Existing tokens select contrasting ink.
     lchParaSrgb(L + (1.0f - L) * 0.65f, C * 0.45f, h, novo[0]);
   }
-  memcpy(novo[1], FUNDO, sizeof novo[1]);   // o estilizado (base tingida) saiu
+  tema_fundo(novo[1]);   // o estilizado saiu; o fundo e o do Tema de cores (tema.h)
   for (k = 0; k < 3; k++) memcpy(novo[2 + k], fonteOk ? fonte->grad[k] : BRANCO, sizeof novo[0]);
-  for (k = 0; k < 4; k++) memcpy(novo[5 + k], temCena ? cena.regiao[k] : FUNDO, sizeof novo[0]);
+  for (k = 0; k < 4; k++) memcpy(novo[5 + k], temCena ? cena.regiao[k] : novo[1], sizeof novo[0]);
   // "Cor da logo" tambem vale para a LUZ da Imersiva (dono, 05/10: "o imersivo
   // da logo nao ta pegando a cor da logo"): as quatro luzes saiam sempre das
   // regioes da ARTE, e so o destaque seguia o logo. Com logo de cor, sao o
@@ -905,9 +906,9 @@ void corviva_zerar(void) {
   pedidoPrio = pedidoLogoPrio = 0; temCena = temLogo = 0;
   relogio = 0; pendDesde = 0; ultGravacao = -1e9;
   memcpy(nv_acento_viva, BRANCO, sizeof nv_acento_viva);
-  memcpy(nv_cor_fundo_viva, FUNDO, sizeof nv_cor_fundo_viva);
+  tema_fundo(nv_cor_fundo_viva);
   for (k = 0; k < 3; k++) memcpy(nv_grad_viva[k], BRANCO, sizeof BRANCO);
-  for (k = 0; k < 4; k++) memcpy(nv_ambiente_viva[k], FUNDO, sizeof FUNDO);
+  for (k = 0; k < 4; k++) memcpy(nv_ambiente_viva[k], nv_cor_fundo_viva, sizeof FUNDO);
   memset(alvo, 0, sizeof alvo);
   nv_ambiente_forca = 0; alvoForca = -1.0f; nv_grad_ativo = 0; alvoGrad = 0;
   t = 1.0f; iniciado = 0; retargets = 0;

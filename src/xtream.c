@@ -16,7 +16,11 @@ int ajustes_livetv_formato(void);  // ajustes.h puxa SDL; o teste do xtream nao
 
 #define XT_ARQ_FMT   "xtream-p%d.txt"
 #define XT_PRAZO_S   20
-#define XT_PRAZO_LISTA_S 60
+// A LISTA INTEIRA (get_live_streams) de 50 mil canais passa de 17 MB: a 2 Mbps
+// sao 70 s, e com 60 s o download morria em 14,9 MB e a lista INTEIRA se
+// perdia (medido com painel local limitado, 01/12). A conexao continua com
+// teto de 10 s (rede.c, conexaoMs): servidor fora do ar falha igual de rapido.
+#define XT_PRAZO_LISTA_S 300
 
 #ifndef NV_REC_URL
 #define NV_REC_URL ""

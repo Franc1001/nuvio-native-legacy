@@ -6705,8 +6705,11 @@ void app_atualizar(float dt, Uint32 agora) {
   // Sessao do preview sem guia na tela (saiu por um caminho que nao passou
   // pelo sair() do guia): nao fica tocando escondida.
   if (player_mini_no_guia_ativo() && !player_janela_animando(NULL, NULL, NULL, NULL) &&
-      (tela != TELA_GUIA || !guia_aberta()))
+      (tela != TELA_GUIA || !guia_aberta())) {
+    printf("[guia] preview fechado: guia fora da tela (tela=%d aberta=%d)\n", (int)tela, guia_aberta());
+    fflush(stdout);
     player_fechar_mini();
+  }
 
   // CH+/- COM CANAL NO AR: zap na ordem do guia (`dir` e o deslocamento que o
   // debounce do player somou, nao so +1/-1). A lista pode ainda nao ter

@@ -420,6 +420,53 @@ int main(int argc, char **argv) {
     return 0;
   }
 
+  // PONTA A PONTA (fork, 01/12): conta Xtream de verdade contra um painel local
+  // (NUVIO_XTREAM_E2E=http://127.0.0.1:PORTA, NUVIO_XTREAM_E2E_N = canais
+  // esperados, NUVIO_XTREAM_E2E_RESERVA = servidor de reserva). Rede real
+  // (curl), fio de carga real, cache real. O painel:
+  //   python3 tests/xtream_painel_falso.py 18555 52000 705 0      (sem limite)
+  //   python3 tests/xtream_painel_falso.py 18556 52000 705 2000   (2 Mbps)
+  // Os tetos de categoria do Linux (48) cortam a lista: para medir o Android,
+  // compile com os tetos do Android (guiacorte.h, G_CANDIDATOS_MAX).
+  if (getenv("NUVIO_XTREAM_E2E")) {
+    const char *dir = getenv("NUVIO_DADOS");
+    int esperado = getenv("NUVIO_XTREAM_E2E_N") ? atoi(getenv("NUVIO_XTREAM_E2E_N")) : 0;
+    Uint32 t0;
+    FILE *f;
+    snprintf(nome, sizeof nome, "%s/ajustes.txt", dir); f = fopen(nome, "w"); assert(f);
+    fprintf(f, "idioma %d\nidiomaAutoLocal 0\n", IDIOMA_EN); fclose(f); ajustes_dir(dir);
+    dados_iniciar(dir); rede_preparar();
+    assert(xtream_definir_servidor(getenv("NUVIO_XTREAM_E2E")));
+    xtream_definir_usuario("u"); xtream_definir_senha("p");
+    if (getenv("NUVIO_XTREAM_E2E_RESERVA")) assert(xtream_definir_reserva(0, getenv("NUVIO_XTREAM_E2E_RESERVA")));
+    tetoCarga = ltv_teto_canais(3, 4096);
+    guia_abrir();
+    t0 = SDL_GetTicks();
+    while (SDL_GetTicks() - t0 < 400000u) {
+      guia_atualizar(0.016f, SDL_GetTicks());
+      if (estado == G_PRONTO || estado == G_FALHOU) break;
+      SDL_Delay(16);
+    }
+    printf("e2e: estado=%d canais=%d categorias=%d fontes=%d em %u ms\n", estado, nCanais, nCats, nLtvF,
+           (unsigned)(SDL_GetTicks() - t0));
+    for (int i = 0; i < nLtvF; i++)
+      printf("e2e: fonte %s total=%d canais=%d cortada=%d\n", ltvF[i].nome, ltvF[i].total, ltvF[i].nCanais, ltvF[i].cortada);
+    assert(estado == G_PRONTO);
+    if (esperado) assert(nCanais == esperado);
+    { char u[NV_XT_URL_MAX]; assert(xtream_url(canais[0].id, u, sizeof u));
+      printf("e2e: video do canal 1 em %.*s...\n", (int)(strstr(u, "/live/") ? strstr(u, "/live/") - u : 20), u); }
+    // The preview follows the focus: resting on a channel asks for it.
+    { CatItem it; Uint32 t1;
+      modoLido = 1; modoLista = modoCanais = 1; previewLigado = 1; previewLido = 1;
+      vistaMontar(); focoLin = 0; focoCol = 1; focoTopo = 0;
+      t1 = SDL_GetTicks();
+      while (!pedPreview && SDL_GetTicks() - t1 < 3000u) { guia_atualizar(0.016f, SDL_GetTicks()); SDL_Delay(16); }
+      assert(guia_pediu_preview(&it));
+      printf("e2e: preview pediu %s (%s) depois de %u ms\n", it.titulo, it.imdb, (unsigned)(SDL_GetTicks() - t1)); }
+    puts("PASS: Xtream list loaded end to end");
+    return 0;
+  }
+
   // LISTA DE CANAIS (fork): a tela padrao, o painel de categorias e as versoes
   // de um canal fundido. Sem video: o preview mostra o logo.
   if (getenv("NUVIO_CANAIS_SHOT")) {
